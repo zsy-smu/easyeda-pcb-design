@@ -68,7 +68,10 @@ def plan(spec):
         key = o['net'] if o['net'] is not None else 'NC'
         if key not in clearances:
             raise Unsupported('Missing clearance for foreign net: ' + str(key))
-        g = parsed[o['id']].buffer(clearances[key], quad_segs=32)
+        tolerance = number(o.get('geometryTolerance', 0))
+        if tolerance < 0:
+            raise Unsupported('Negative copper geometry tolerance')
+        g = parsed[o['id']].buffer(clearances[key] + tolerance, quad_segs=32)
         for l in o['layers']:
             foreign[l].append(g)
     keepouts = []

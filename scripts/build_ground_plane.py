@@ -34,14 +34,21 @@ def shape(obj):
     if kind == 'pad':
         return pad_shape(obj)
     if kind == 'polygon':
-        return polygon(obj['points'])
+        if not obj.get('voids'):
+            return polygon(obj['points'])
+        from shapely.geometry import Polygon
+        g = Polygon(obj['points'], obj['voids'])
+        if not g.is_valid or not g.area:
+            raise Unsupported('Invalid polygon with voids')
+        return g
     if kind == 'circle':
         return Point(number(obj['x']), number(obj['y'])).buffer(number(obj['diameter'], True) / 2, quad_segs=64)
-    if kind == 'track':
+    if kind in ('track', 'slot'):
         pts = [[number(v) for v in p] for p in obj['points']]
         if len(pts) < 2 or any(len(p) != 2 for p in pts):
             raise Unsupported('Track needs at least two XY points')
-        return LineString(pts).buffer(number(obj['width'], True) / 2, quad_segs=64)
+        width = obj['diameter'] if kind == 'slot' else obj['width']
+        return LineString(pts).buffer(number(width, True) / 2, quad_segs=64)
     raise Unsupported('Unsupported normalized shape: ' + str(kind))
 
 

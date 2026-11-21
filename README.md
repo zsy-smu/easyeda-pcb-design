@@ -7,7 +7,7 @@
 
 **适用场景：** 新板设计、原理图整理、PCB 布局布线、改板、审查及有资料支持的复刻。重点是连接正确、机械可装、保存有效、检查范围清楚。
 
-This repository provides a Chinese-first agent skill for EasyEDA workflows, a guarded client for an existing AI-EDA Bridge, offline validators, a bounded fixed-width two-layer connection planner, and an anchored plane candidate generator. It does **not** bundle the EDA extension/server or a complete autonomous board-placement/routing engine. Hardware examples describe historical lessons, not qualified reference designs.
+This Chinese-first agent skill covers EasyEDA workflows, guarded Bridge access, bounded joint routing for ordinary two-layer nets, placement rules, native geometry readback, power-path checks, and CAM revision comparison. The routing tools generate offline candidates from explicit constraints. Live editing requires an existing EasyEDA backend.
 
 ## 包含什么
 
@@ -18,6 +18,7 @@ This repository provides a Chinese-first agent skill for EasyEDA workflows, a gu
 | [AI Bridge操作手册](references/ai-bridge.md) | 已有Bridge的连接、协议、参数、身份与单位、批量失败和真实文件导出 |
 | [完整任务执行手册](references/execution-playbook.md) | 从需求/选型到原理图、布局、布线、实铜与往返验收的执行步骤 |
 | [布局方法](references/layout-method.md) | 最大本体、操作空间、功率/反馈回路、候选比较及常见挤压/绕线问题 |
+| [联合试布与定量验收](references/competitive-workflows.md) | 双层多网回退与功能组让位、布局距离、通道容量、原生回读及制造改版检查 |
 | [基础核对](references/design-foundations.md) / [完整故障处理案例](references/worked-failures.md) | 电源预算、启动/脚网、去耦/回流，以及双板实际问题的证据、操作与复验 |
 | [局部路由](references/local-routing.md) / [地铜生成](references/ground-tool.md) | 固定线宽避障、真实via、受限搜索、真实锚点和孔洞保持；只生成离线候选 |
 | [实际铜检查](references/copper-tool.md) | 真正Gerber+PTH/NPTH逐焊盘覆盖与短/断检查，附可生成的坏板/修复板反例 |
@@ -80,7 +81,7 @@ node scripts/ai_bridge_client.cjs probe --out "D:/pcb-task/bridge-probe.json"
 
 ## 运行检查工具
 
-Python 3.10+。网表、布局约束、证据和交付检查使用标准库；制造/实体铜、局部路由与地铜几何工具另需 Shapely 2.x。
+Python 3.10+。网表、矩形布局约束、电源路径、证据和交付检查使用标准库。制造、实体铜、放置试摆、通道几何、路由及 CAM 差分需要 Shapely 2.x。
 
 ```bash
 python -m venv .venv
@@ -109,6 +110,12 @@ python scripts/run_regression.py --out ../pcb-skill-regression.json
 | `calc_parameters.py` | 稳态线宽初估与显式参数整理；缺脉冲/差分/间隙/爬电依据时保持待审，不使用通用预设代替设计 |
 | `check_placement_collision.py` | 已建模的本体/焊盘2D包络粗筛与分离建议；不替代3D与实铜检查 |
 | `plan_local_route.py` | 显式两端点/固定线宽/完整障碍的双层A*候选；真实via与钻孔退让，失败不自动降宽 |
+| `export_epro_geometry.py` | 从支持的双层原生归档提取焊盘、铜、钻孔和板框 |
+| `plan_group_placement.py` · `check_route_channels.py` | 按实际本体、焊盘和禁区检查摆位及距离规则，估算显式截面上的走线容量 |
+| `plan_joint_route.py` | 回退离线候选、试其他排网顺序，可尝试移动一个已授权且未接旧铜的贴片组 |
+| `check_route_readback.py` | 在同一 PCB 的保存后几何中核对原铜、计划路径、线宽、层、实际镀孔和端点连通 |
+| `check_reference_projection.py` | 四层外侧信号路径与相邻参考铜的投影初筛 |
+| `audit_power_path.py` · `compare_cam_revisions.py` | 按明确额定和实际几何核对各段压降、损耗与瓶颈；逐成员量化制造包在授权范围外的变化 |
 | `build_ground_plane.py` | 指定锚定焊盘的实心铜候选；孔洞无损分割、异网与机械避让，不直接写EDA |
 | `check_copper_connectivity.py` | 实际两面Gerber+全部PTH/NPTH，焊盘覆盖率、短/断、NC和浮岛；受限语法明确拒绝 |
 | `run_copper_benchmarks.py` | 生成10组坏板/修复版制造样例、独立预期与报告；坏例必须失败、修复例必须通过 |

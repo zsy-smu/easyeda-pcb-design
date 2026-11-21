@@ -24,18 +24,25 @@ description: 在嘉立创 EDA（EasyEDA）中，通过用户AI Bridge/MCP或现�
 |---|---|
 | AI Bridge连接、端口/协议、读写调用、参数、实际文件导出和失败恢复 | [AI Bridge操作手册](references/ai-bridge.md)；`scripts/ai_bridge_client.cjs`优先复用现有命令服务 |
 | 收到完整PCB任务后自主分阶段执行 | [执行手册](references/execution-playbook.md)，每步有实际结果与复验范围 |
+| 新板或整板布线需要规划引脚出口、参考层、关键网优先级与堵点处理 | [整板布线规划与堵点处理](references/whole-board-routing.md)，先确认共享通道，再按约束分批布线 |
+| 普通网抢通道、需比较让位、量化布局或核对改版范围 | [联合试布与定量验收](references/competitive-workflows.md)，含两层联合布线、回读、功率和 CAM 差分 |
 | 收敛需求、功率预算、引脚分配、机械约束、选择层数和交付范围 | [项目工作流](references/project-workflow.md)；器件依据见 [功能审查](references/electrical.md) |
 | 原理图绘制、整理、改名或移动已连线模块 | [原理图与连接保持](references/schematic.md) |
 | 拓扑分区、器件摆放、端子方向、试布线与局部改善、覆铜和泪滴 | [PCB 布局与验证](references/pcb.md) |
+| 精简绕线、45°/圆弧、差分与等长、数模分区，判断3W/20H的适用条件 | [布线原则与适用边界](references/routing-principles.md)，先核回流/时序/叠层，不把经验口诀当通用硬规则 |
+| 试摆功能组、检查本体到邻件焊盘、整理已布走线与保留同网分支 | [布局试摆与局部理线](references/placement-routing-quality.md)，先筛平面几何，再用实际关键网试布确认 |
 | 新板布局、功率/反馈回路、外壳挤压、反复移动仍然拥挤 | [布局方法](references/layout-method.md)，先查本体与使用空间，再走关键回路 |
+| 需要布局分组、模板复用、候选比较或评估开源自动摆放/布线工具 | [GitHub布局研读](references/github-layout-study.md)，含已读源码、适用边界及待实现能力 |
 | 从零开始做供电/启动/脚网、去耦与回流，避免只靠DRC判断 | [基础核对](references/design-foundations.md)，配合准确器件手册 |
 | 需要从实际故障直接找到排查数据、修复步骤和接受条件 | [已验证故障案例](references/worked-failures.md)，包含布局挤压、断铜/PTH、层探针、换件与往返 |
+| 从嘉立创专业版 EPRO 提取已有 PCB 几何供局部路由 | [EPRO 几何适配](references/epro-geometry-adapter.md)，先确认版本、PCB UUID、封装焊盘与孔的范围 |
 | 两层局部避障布线、地铜候选、实际导出铜连接检查 | [局部路由](references/local-routing.md)、[地铜生成](references/ground-tool.md)、[实体铜审计](references/copper-tool.md)；生成候选后仍须写回/原生与导出验收 |
 | 板框识别、Gerber 导出、制造文件交付 | [PCB 布局与验证](references/pcb.md)；接口识别差异见 [后台经验](references/bridge.md) |
 | MCP 异常、导入未完成、图形存在但连接异常 | [后台接口与本机经验](references/bridge.md) |
 | 过孔尺寸/连接读回异常、封装定位孔、实际铺铜渲染 | [原生几何与检查差异](references/native-geometry.md)，仅在相关接口/几何问题出现时读取 |
 | 替换已连线器件、网表关联错误、属性重开回退、最终工程包核对 | [器件替换与交付核对](references/replacement-and-delivery.md)，含 PCB6 的已验证案例与适用边界 |
 | 打开成初始排列、总ZIP导不进、同名封装仍报变更、多单元分组、跨客户端交付 | [往返验收与导入差异](references/handoff-roundtrip.md) |
+| 已有小板局部优化牵动过多网络、丝印压开窗、重导入仍是旧内容、需要控制时间/额度 | [改版与丝印经验](references/revision-and-silkscreen.md)，含原生字形定位、CAM与工程区别、修订指纹和搜索停止条件 |
 | 判断点评、核对器件接法和参数 | [功能审查](references/electrical.md) |
 | 技巧出处与跨版本迁移 | [来源与适用边界](references/sources.md) |
 | 回查555、F103、3S载板、F407和检查工具的教训 | [项目经验索引](references/experience-index.md)，区分历史证据、未执行方案和当前能力 |
@@ -55,7 +62,15 @@ description: 在嘉立创 EDA（EasyEDA）中，通过用户AI Bridge/MCP或现�
 | 实际制造 ZIP 的板框、层数及逐孔几何符合独立给定的要求 | `scripts/check_manufacturing.py EXPORT.zip --expected EXPECTED.json --out REPORT.json` | [制造工具](references/manufacturing-tool.md)，含要求模板与支持范围 |
 | 已确认的矩形板框、器件位置/面、接口朝向、器件禁布和指定点间距 | `scripts/check_layout.py REQUIREMENTS.json ACTUAL.json --out REPORT.json` | [布局合同工具](references/layout-tool.md)，须先适配坐标和完整器件清单；不检查实体铜或回流 |
 | 2D包络粗筛与分离建议 | `scripts/check_placement_collision.py ACTUAL.json --out REPORT.json` | 显式本体框参与检查；焊盘框不能代替最大外壳。建议移动后重新检查全板；不检查铜短路或3D装配 |
+| 少量明确的功能组摆位与本体、焊盘及禁区比较 | `scripts/plan_group_placement.py INPUT.json --out REPORT.json` | 比较全局几何、关键焊盘距离与最近间距，输出移动后的焊盘坐标供试布 |
+| 已布通同网同层同宽折线的安全简化候选 | `scripts/simplify_local_route.py INPUT.json --out CANDIDATE.json` | 等铜合并或普通线少折返，保留同网接触、宽度、端点和层 |
+| 从受支持的双层工程归档提取焊盘、线、孔和板框 | `scripts/export_epro_geometry.py PROJECT.epro --pcb UUID --out GEOMETRY.json` | [EPRO 几何适配](references/epro-geometry-adapter.md)，可附显式规则直接生成路由输入；遇到未支持的几何停止 |
 | 一对实际焊盘间的固定线宽双层避障候选 | `scripts/plan_local_route.py INPUT.json --out CANDIDATE.json` | [路由合同](references/local-routing.md)，有宽度避障、真实via、预算与未布通原因；不降宽、不删线、不写EDA，不代替关键回路规划 |
+| 按顺序试布一组双层普通信号 | `scripts/plan_route_group.py GEOMETRY.json GROUP.json --out REPORT.json` | [成组试布](references/local-routing.md#一组普通连接顺序试布)，已接受的铜和孔参与后续避障 |
+| 双层多网发生通道竞争 | `scripts/plan_joint_route.py GEOMETRY.json JOINT.json --out PLAN.json` | [联合试布](references/competitive-workflows.md#双层联合试布)，回退候选、换顺序，按授权试移一个未布铜 SMD 组 |
+| 写入联合试布计划后从原生保存源复核 | `scripts/check_route_readback.py BEFORE.json PLAN.json AFTER.json --tolerance-mm MM --out REPORT.json` | [实际回读](references/competitive-workflows.md#写回后的验收)，核对原铜、线宽、层、孔和端点连通 |
+| 量化通道容量、电流路径和制造改动范围 | `check_route_channels.py`、`audit_power_path.py`、`compare_cam_revisions.py` | [输入与验收边界](references/competitive-workflows.md#摆位规则和通道容量) |
+| 四层板外层关键信号的相邻参考铜覆盖与换层初筛 | `scripts/check_reference_projection.py PROJECT.epro EXPORT.zip SETTINGS.json --out REPORT.json` | [参考投影](references/whole-board-routing.md#四层参考铜投影检查)，用原生网络身份和 Gerber 铜形交叉核对 |
 | 依据完整几何重建带孔洞的实心铜候选 | `scripts/build_ground_plane.py INPUT.json --out CANDIDATE.json` | [地铜合同](references/ground-tool.md)，明确锚定焊盘、异网/孔/机械避让，分割内孔并核面积等价；候选不能代替实际全网连接 |
 | 实际两面Gerber/PTH/NPTH的逐焊盘铜连接 | `scripts/check_copper_connectivity.py EXPORT.zip --expected EXPECTED.json --out REPORT.json` | [铜检查](references/copper-tool.md)，含覆盖率、短路、同网断组、NC误连和浮岛；拒绝不支持铜对象，独立预期不可从待检铜自生 |
 | 已声明的边缘接口位置/方向粗筛 | `scripts/check_connector_orientation.py TARGETS.json --out REPORT.json` | 按真实插接形式选择适用对象；板内/垂直接口不套边缘规则，USB是否跨边依据外壳图；preset不是当前板要求 |
@@ -83,6 +98,8 @@ description: 在嘉立创 EDA（EasyEDA）中，通过用户AI Bridge/MCP或现�
 - **让要求参与检查。**接口朝向、禁布区、关键回路和去耦关系来自需求/手册，不能从当前摆放反推“要求”再宣告合格。
 - **让试布线反馈布局。**先保护接口、禁布、关键回路和参考层，再处理一般网络。记录未连网络及阻塞原因，局部迭代；不得用路由完成率或综合分数掩盖硬约束退化。
 - **验证匹配修改范围。**只调文字不需要整板仿真；移动有线器件要核对连接；动铜线/覆铜要重算相关铜连接并运行原生 DRC；改电路功能需要对应功能审查。具体对应表见项目工作流。
+- **局部优化控制牵动范围。**先定义收益和不能退化的约束；连续候选牵动无关网络或收益不足时回到最好已验证候选，不无界重排/加密网格。按用户时间与额度安排尝试预算，省重复步骤，不省新增风险对应的检查。见[改版经验](references/revision-and-silkscreen.md)。
+- **丝印以实际字形与开窗验收。**文字坐标、镜像布尔值和估算矩形不覆盖封装轮廓/弧线；若制造包另做丝印CAM，说明源工程与加工包的区别、重导出步骤和其余层未变的证据，不把相交面积为0等同于内容可读或指定间距已满足。
 - **关闭已定位的问题再交付。**用户要求完成 PCB 时，继续修复范围内可解决的缺陷；必要检查通过后保存、导出并更新交付清单。没有新修改、失败或未决疑点时，不重复整套检查，也不把局部脚本故障扩成重画整板。
 - **完整工程做往返验收。**首次完整交付、换件关联/手工打包或跨客户端时，重新导入实际交付的EPRO，检查原生变更、保存重开和DRC。总交付ZIP与可导入工程分开；没有该步证据时明确“导出已核对，重导入待验”，不把旧实例的DRC结果套给新包。
 

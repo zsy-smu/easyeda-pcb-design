@@ -6,6 +6,8 @@
 python scripts/plan_local_route.py ROUTE_INPUT.json --out ROUTE_CANDIDATE.json
 ```
 
+已有受支持的专业版工程包时，先用 [EPRO 几何适配](epro-geometry-adapter.md) 自动提取实际焊盘、轨迹、实心铜区和孔，再给定目标、布线约束与装配禁区。
+
 输入共用[地铜工具的几何合同](ground-tool.md)，示例见[geometry-input.json](../assets/examples/geometry-input.json)。改为`schema=easyeda-local-route-input/v1`，保留unit/sourceRevision/board/copper/holes/keepouts/clearanceByNet/edgeClearance；另提供：
 
 ```json
@@ -36,7 +38,23 @@ python scripts/plan_local_route.py ROUTE_INPUT.json --out ROUTE_CANDIDATE.json
 - 对功率宽线检查端子/焊盘出口、过孔环铜、辐条与唯一细颈；此工具没有为整条电流路径作热或载流批准。差分、高速阻抗、HDI和特殊过孔不在支持范围。
 - 写入前复核sourceRevision；新线少量写、读回路径/层/宽/网/孔，再删除**确认被替代**的旧分支。最后重建地铜、导出实际铜并检查，原生DRC一起验收。
 
+已布通的普通链可用[局部理线](placement-routing-quality.md#整理已布通的普通线)减少折返。关键线路的共线段仅在铜形等价时合并。
+
+## 一组普通连接顺序试布
+
+```powershell
+python scripts/plan_route_group.py GEOMETRY.json GROUP.json --out GROUP_REPORT.json
+```
+
+`GROUP.json` 使用 `easyeda-route-group-input/v1`，填入与 GEOMETRY 相同的 `sourceRevision`。在 `rules` 放入本页的通用路由参数、`clearanceByNet`、`keepouts` 和 `npthClearance`。把各条连接的 `id/net/fromPadId/toPadId/width` 写入有序 `connections` 数组，每组最多 32 条。异网净距取两网指定最小值的较大者。需要单独成对约束的线路应分开处理。
+
+每个成功候选的线、过孔盘和钻孔立即占用后续连接的搜索空间。原工程铜保留。结果按连接给出候选或阻挡原因，部分成功时返回 `PARTIAL`。失败项最多列出 12 个与直达走廊有间距冲突的实际对象，可按图元 ID 和焊盘位号回查。该列表只描述直达走廊，替代通道是否存在仍受网格、搜索预算和当前布局影响。改动顺序前先识别共享出口和关键线占用。
+
+CG‑01 的普通连接试验依次得到 BOOT0 与 LASER_RX 候选，LED_RUN_A 返回阻挡。合成对照用例中，第二条线独立运行可布通，加入第一条已接受的铜后被挡住，验证了候选之间会互相避让。
+
 ## 局部改板事务
+
+若不同普通网络争抢共享出口，先用[联合试布](competitive-workflows.md#双层联合试布)撤回离线候选、调整布线顺序。对允许重摆且没有旧铜连接的贴片组，可以让出通道后重试整批，固定网络保持原样。
 
 记录`受影响器件ID → 物理pad → 相关走线/孔/铜区ID`，并保存未修改部分的规范几何摘要。联合重排器件时先做本体/使用空间检查，再解引脚出口。候选失败保留原板；候选通过才小批写入，旧分支按ID及类型确认后删除。写入超时先读回，不重放整批。
 
