@@ -1,4 +1,4 @@
 interface:
   display_name: "嘉立创原理图与 PCB 设计"
-  short_description: "从需求到原理图、PCB布局布线与交付，结合工程经验和可执行检查工具"
-  default_prompt: "使用 $easyeda-pcb-design，根据现有资料继续这块板的设计或修改，保留已确认要求，完成相应布局布线、验证与可复核交付。"
+  short_description: "通过嘉立创官方 CLI 设计原理图和 PCB，核对布局布线与制造文件"
+  default_prompt: "使用 $easyeda-pcb-design，优先通过嘉立创专业版官方 CLI，根据现有资料继续这块板的设计或修改，保留已确认要求，完成相应布局布线、验证与可复核交付。"

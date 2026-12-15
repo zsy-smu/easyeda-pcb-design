@@ -1,0 +1,15 @@
+{
+  "status": "COMPLETED",
+  "action": "source",
+  "session": "demo-session",
+  "active": {
+    "uuid": "demo-pcb",
+    "documentType": 3,
+    "tabId": "demo-tab",
+    "parentProjectUuid": "demo-project"
+  },
+  "data": {
+    "source": "{\"type\":\"DOCHEAD\",\"id\":\"doc\"}||{\"docType\":\"PCB\",\"uuid\":\"demo-pcb\"}|\n{\"type\":\"LAYER\",\"id\":\"1\"}||{\"layerId\":1,\"layerType\":\"TOP\",\"use\":true}|\n{\"type\":\"LAYER\",\"id\":\"2\"}||{\"layerId\":2,\"layerType\":\"BOTTOM\",\"use\":true}|\n{\"type\":\"LAYER\",\"id\":\"15\"}||{\"layerId\":15,\"layerType\":\"PLANE\",\"use\":true}|\n{\"type\":\"LAYER\",\"id\":\"16\"}||{\"layerId\":16,\"layerType\":\"SIGNAL\",\"use\":true}|\n{\"type\":\"LAYER\",\"id\":\"3\"}||{\"layerId\":3,\"layerType\":\"SILK\",\"use\":true}|\n{\"type\":\"COMPONENT\",\"id\":\"U1\"}||{\"layerId\":1,\"x\":2,\"y\":2,\"angle\":0}|\n{\"type\":\"ATTR\",\"id\":\"U1-ref\"}||{\"parentId\":\"U1\",\"key\":\"Designator\",\"value\":\"U1\"}|\n{\"type\":\"ATTR\",\"id\":\"U1-fp\"}||{\"parentId\":\"U1\",\"key\":\"Footprint\",\"value\":\"U1-demo\"}|\n{\"type\":\"PAD_NET\",\"id\":\"[\\\"PAD_NET\\\", \\\"U1\\\", \\\"7\\\", \\\"pad7\\\"]\"}||{\"padNet\":\"RST\"}|\n{\"type\":\"COMPONENT\",\"id\":\"C1\"}||{\"layerId\":1,\"x\":5,\"y\":1,\"angle\":-90}|\n{\"type\":\"ATTR\",\"id\":\"C1-ref\"}||{\"parentId\":\"C1\",\"key\":\"Designator\",\"value\":\"C1\"}|\n{\"type\":\"ATTR\",\"id\":\"C1-fp\"}||{\"parentId\":\"C1\",\"key\":\"Footprint\",\"value\":\"C1-demo\"}|\n{\"type\":\"PAD_NET\",\"id\":\"[\\\"PAD_NET\\\", \\\"C1\\\", \\\"1\\\", \\\"pad1\\\"]\"}||{\"padNet\":\"RST\"}|\n{\"type\":\"LINE\",\"id\":\"reset\"}||{\"netName\":\"RST\",\"layerId\":1,\"startX\":2,\"startY\":2,\"endX\":5,\"endY\":2,\"width\":0.2}|\n{\"type\":\"LINE\",\"id\":\"clock\"}||{\"netName\":\"CLK\",\"layerId\":1,\"startX\":2,\"startY\":4,\"endX\":5,\"endY\":4,\"width\":0.2}|\n{\"type\":\"LINE\",\"id\":\"adc\"}||{\"netName\":\"ADC\",\"layerId\":1,\"startX\":3,\"startY\":5,\"endX\":5,\"endY\":5,\"width\":0.2}|",
+    "recordsSha256": "a4fc2f1cf49419698bd76896e4c069ef6ebb1b85d0de6f519a414429e5f89e89"
+  }
+}

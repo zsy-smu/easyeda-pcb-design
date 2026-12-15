@@ -12,7 +12,7 @@ from build_ground_plane import polygon, shape
 from check_copper_connectivity import geometry_dependency, number
 from check_layout import load_document, write_report
 from check_project_handoff import InputError, records, attributes, sha
-from epro_poured import parse_pours
+from epro_poured import parse_pours, path_points, MARGIN
 
 SCALE = 0.0254
 SCHEMA = "easyeda-epro-geometry/v1"
@@ -108,7 +108,7 @@ def non_copper_graphic(row):
     return row[0] in GRAPHICS and row[layer_index] in NON_COPPER
 
 
-def footprint_pads(rows, uuid):
+def footprint_pads(rows, uuid, exclusions=None):
     pads = {}
     for row in rows:
         kind = row[0]
@@ -116,6 +116,15 @@ def footprint_pads(rows, uuid):
             if row[1] in pads:
                 raise InputError(f"{uuid}: duplicate footprint pad {row[1]}")
             pads[row[1]] = row
+        elif (exclusions is not None and kind == "FILL" and len(row) == 9
+              and not row[3] and row[4] == 12 and row[6] == 0 and len(row[7]) == 1
+              and len(row[7][0]) == 4 and row[7][0][0] == "CIRCLE" and row[8] in (0, 1)):
+            # Unnamed all-layer circular features may be cutouts. Block on every
+            # face, regardless of polarity. Never infer plating or connectivity.
+            _, cx, cy, radius = row[7][0]
+            if mm(radius) <= 0 or mm(row[5]) < 0:
+                raise InputError("Bad footprint exclusion")
+            exclusions.append((row[1], mm(cx), mm(cy), 2*mm(radius) + 2*mm(row[5])))
         elif kind in CONTROL or non_copper_graphic(row):
             continue
         else:
@@ -125,7 +134,50 @@ def footprint_pads(rows, uuid):
     return pads
 
 
-def extract(data, pcb_id=None):
+def board_sections(raw):
+    """Some PCB documents start with local copies of edited footprints."""
+    try:
+        rows = records(raw, "PCB")
+    except InputError:
+        rows = records(raw, "FOOTPRINT")
+    starts = [i for i, row in enumerate(rows) if row[0] == "DOCTYPE"]
+    if rows[starts[-1]] != ["DOCTYPE", "PCB", "1.8"]:
+        raise InputError("Expected one final PCB 1.8 document")
+    embedded = {}
+    for first, last in zip(starts, starts[1:]):
+        chunk = rows[first:last]
+        heads = [r for r in chunk if r[0] == "HEAD"]
+        if (chunk[0] != ["DOCTYPE", "FOOTPRINT", "1.8"] or len(heads) != 1
+                or len(heads[0]) != 2 or not isinstance(heads[0][1], dict)):
+            raise InputError("Unsupported embedded document or ambiguous footprint HEAD")
+        uid = heads[0][1].get("uuid")
+        if not isinstance(uid, str) or not uid.strip() or uid in embedded:
+            raise InputError("Missing or duplicate embedded footprint UUID")
+        embedded[uid] = chunk
+    return rows[starts[-1]:], embedded
+
+
+def outline_points(path):
+    """Inscribed curves so the routing region never grows at round corners."""
+    from shapely.geometry import box, Point
+    if isinstance(path, list) and len(path) == 7 and path[0] == "R":
+        x, y, w, h, angle, r = map(mm, path[1:])
+        if angle or r < 0 or min(w, h) <= 2*r:
+            raise InputError("Invalid or rotated rectangle outline")
+        region = box(x+r, y-h+r, x+w-r, y-r)
+        if r:
+            region = region.buffer(r, quad_segs=128)
+    elif isinstance(path, list) and len(path) == 4 and path[0] == "CIRCLE":
+        x, y, r = map(mm, path[1:])
+        if r <= 0:
+            raise InputError("Invalid circle outline")
+        region = Point(x, y).buffer(r, quad_segs=256)
+    else:
+        return contour(path)
+    return [list(p) for p in region.exterior.coords]
+
+
+def extract(data, pcb_id=None, *, reference_masks=None):
     geometry_dependency()
     with ZipFile(BytesIO(data)) as archive:
         files = archive.infolist()
@@ -145,21 +197,42 @@ def extract(data, pcb_id=None):
             pcb_id = next(iter(pcbs))
         if pcb_id not in pcbs:
             raise InputError("PCB UUID not in project")
-        rows = records(archive.read(f"PCB/{pcb_id}.epcb"), "PCB")
+        rows, embedded = board_sections(archive.read(f"PCB/{pcb_id}.epcb"))
+        if any(f"FOOTPRINT/{uid}.efoo" in archive.NameToInfo for uid in embedded):
+            raise InputError("Ambiguous embedded and external footprint UUID")
         attrs = attributes(rows, True)
         components = {r[1]: r for r in rows if r[0] == "COMPONENT"}
         if len(components) != sum(r[0] == "COMPONENT" for r in rows):
             raise InputError("Duplicate component ID")
         active = {r[1] for r in rows if r[0] == "LAYER" and r[4] and r[2] in ("TOP", "BOTTOM", "SIGNAL", "PLANE")}
         physical = [r[1] for r in rows if r[0] == "LAYER_PHYS" and (r[1] in COPPER or 15 <= r[1] <= 44)]
-        if active != set(COPPER) or physical != list(COPPER):
+        if reference_masks is not None:
+            if active != {1,15,16,2} or physical != [1,15,16,2] or set(reference_masks)!={1,2}:
+                raise InputError("Expected adjacent masks for a four-layer board")
+            inner_exclusions={15:[],16:[]}
+        elif active != set(COPPER) or physical != list(COPPER):
             raise InputError("Only verified two-copper-layer archives are supported")
 
         copper, holes, outlines = parse_pours(rows, COPPER), [], []
         colored_strings = {r[1] for r in rows if r[0] == "STRING" and non_copper_graphic(r)}
         pad_maps = {ident: {} for ident in components}
+        drops = {r[1]: r for r in rows if r[0] == "TEARDROP"}
+        attached = {r[1]: r for r in rows if r[0] in ("LINE", "VIA")}
+        links = set()
         for row in rows:
             kind = row[0]
+            if reference_masks is not None and kind in ("LINE","FILL") and row[4] in (15,16):
+                layer=row[4]
+                if kind=="LINE":
+                    g=shape(dict(kind="track",points=[[mm(row[5]),mm(row[6])],
+                              [mm(row[7]),mm(row[8])]],width=mm(row[9])))
+                else:
+                    if row[6]!=0 or len(row[7])!=1:
+                        raise InputError("Unsupported inner contour")
+                    g=polygon(contour(row[7][0]))
+                if row[3]!=reference_masks[layer-14][1]:
+                    inner_exclusions[layer].append(g)
+                continue
             if kind == "PAD_NET":
                 if len(row) != 6 or row[1] not in pad_maps:
                     raise InputError("Unsupported PAD_NET layout or parent")
@@ -189,7 +262,23 @@ def extract(data, pcb_id=None):
                 if hole:
                     holes.append(hole)
             elif kind == "POLY" and row[4] == 11 and not row[3]:
-                outlines.append(contour(row[6]))
+                outlines.append(outline_points(row[6]))
+            elif kind == "TEARDROP" and len(row) == 5 and row[3] in COPPER:
+                points = path_points(row[4], SCALE)
+                if points[0] != points[-1] or not net(row[2]):
+                    raise InputError("Open or unnamed TEARDROP")
+                polygon(points)
+                copper.append(dict(id=row[1], kind="polygon", sourceKind="TEARDROP",
+                                   net=row[2], layers=[row[3]], geometryTolerance=MARGIN,
+                                   points=[list(p) for p in points]))
+            elif kind == "CONNECT" and len(row) == 3 and row[1] in drops:
+                drop = drops[row[1]]
+                if (row[1] in links or not isinstance(row[2], list) or not row[2]
+                        or any(k not in attached or attached[k][3] != drop[2]
+                               or (attached[k][0] == "LINE" and attached[k][4] != drop[3])
+                               for k in row[2])):
+                    raise InputError("Invalid TEARDROP connection")
+                links.add(row[1])
             elif kind == "FILL" and row[4] in COPPER:
                 if row[6] != 0 or len(row[7]) != 1:
                     raise InputError(f"{row[1]}: unsupported fill style or multiple contours")
@@ -202,8 +291,8 @@ def extract(data, pcb_id=None):
             else:
                 raise InputError(f"Unsupported board record {kind}: {str(row[1:5])[:140]}")
         if len(outlines) != 1:
-            raise InputError("Exactly one closed straight board outline is required")
-        cache = {}
+            raise InputError("Exactly one supported closed board outline is required")
+        cache, placements = {}, {}
         for ident, row in components.items():
             if row[3] not in COPPER:
                 raise InputError(f"{ident}: invalid placement side")
@@ -212,31 +301,81 @@ def extract(data, pcb_id=None):
             if not isinstance(footprint, str) or not footprint or not isinstance(ref, str) or not ref:
                 raise InputError(f"{ident}: missing footprint or designator")
             if footprint not in cache:
-                cache[footprint] = footprint_pads(records(archive.read(f"FOOTPRINT/{footprint}.efoo"), "FOOTPRINT"), footprint)
-            source_pads = cache[footprint]
+                source = embedded.get(footprint)
+                if source is None:
+                    path = f"FOOTPRINT/{footprint}.efoo"
+                    if path not in archive.NameToInfo:
+                        raise InputError(f"{ref}: missing footprint {footprint}")
+                    source = records(archive.read(path), "FOOTPRINT")
+                    if any(r[0] == "DOCTYPE" for r in source[1:]):
+                        raise InputError("Unexpected nested external footprint document")
+                exclusion = []
+                cache[footprint] = footprint_pads(
+                    source, footprint, exclusion if reference_masks is not None else None), exclusion
+            source_pads, exclusion = cache[footprint]
             assigned = pad_maps[ident]
             named = {key for key, pad in source_pads.items() if pad[5]}
             if named != set(assigned):
                 raise InputError(f"{ref}: physical pad IDs and PAD_NET coverage disagree")
             origin, turn = (mm(row[4]), mm(row[5])), number(row[6])
+            for uid, cx, cy, diameter in exclusion:
+                dx, dy = rotate(cx, -cy if row[3] == 2 else cy, turn)
+                copper.append(dict(id=f"{ident}:blocked:{uid}", kind="circle", net=None,
+                                   layers=list(COPPER), sourceKind="BLOCKED_ALL_LAYER_FILL",
+                                   x=origin[0]+dx, y=origin[1]+dy, diameter=diameter))
+            placements[ident] = dict(ref=ref, footprint=footprint, origin=list(origin), layer=row[3],
+                                     angleDeg=turn, locked=bool(row[8]) if len(row) == 9 and row[8] in (0, 1) else None)
             for key, row_pad in source_pads.items():
                 pin, name = assigned.get(key, ("", None))
                 if str(row_pad[5]) != str(pin):
                     raise InputError(f"{ref}: PAD_NET pin number differs for {key}")
+                if (reference_masks is not None and row_pad[10][0] == "POLY" and len(row_pad[10]) == 2
+                        and row_pad[4] in COPPER and row_pad[8] == 0 and not row_pad[11]
+                        and row_pad[9] in (None, ["ROUND", 0, 0])):
+                    # Polygon coordinates already use the footprint datum. Keep
+                    # these as fixed obstacles, never route to a guessed center.
+                    points = []
+                    for px, py in contour(row_pad[10][1]):
+                        dx, dy = rotate(px, -py if row[3] == 2 else py, turn)
+                        points.append([origin[0]+dx, origin[1]+dy])
+                    face = row_pad[4] if row[3]==1 else 3-row_pad[4]
+                    copper.append(dict(id=f"{ident}:{key}", kind="polygon", net=name, layers=[face],
+                                        points=points, ref=ref, pin=pin, sourceKind="FIXED_POLY_PAD"))
+                    continue
                 pad, hole = pad_geometry(row_pad, f"{ident}:{key}", name, origin, turn, row[3])
                 if pad:
-                    pad.update(ref=ref, pin=pin, componentId=ident, footprintPadId=key)
+                    pad.update(ref=ref, pin=pin, componentId=ident, footprintPadId=key, footprint=footprint)
                     copper.append(pad)
                 if hole:
+                    hole["componentId"] = ident
                     holes.append(hole)
     all_ids = [item["id"] for item in copper + holes]
     if len(set(all_ids)) != len(all_ids):
         raise InputError("Normalized geometry contains duplicate IDs")
     for item in copper + holes:
         shape(item)
-    return dict(schema=SCHEMA, unit="mm", sourceRevision=sha(data), pcbUuid=pcb_id, copperLayers=list(COPPER),
+    result=dict(schema=SCHEMA, unit="mm", sourceRevision=sha(data), pcbUuid=pcb_id, copperLayers=list(COPPER),
                 board=outlines[0], copper=copper, holes=holes, componentCount=len(components),
+                embeddedFootprints=sorted(embedded), placements=placements,
                 sourceScope="Archive geometry. Rule limits and assembly keepouts come from the project.")
+    if reference_masks is not None:
+        from shapely.ops import unary_union
+        planes=[]
+        for face in (1,2):
+            layer,name,region=reference_masks[face]
+            if layer!=physical[face]:raise InputError("Wrong physical plane order")
+            excludes=inner_exclusions[layer]+[shape(o) for o in copper if len(o["layers"])==2 and o["net"]!=name]
+            actual=region.difference(unary_union(excludes))
+            pieces=[]
+            for poly in getattr(actual,"geoms",[actual]):
+                if poly.geom_type!="Polygon" or not poly.area:continue
+                pieces.append(dict(kind="polygon",points=list(poly.exterior.coords),
+                              voids=[list(r.coords) for r in poly.interiors]))
+            if not pieces:raise InputError("No effective reference polygon")
+            planes.append(dict(layer=layer,net=name,polygons=pieces))
+        result.update(schema="easyeda-four-layer-outer-geometry/v1",copperLayers=physical,
+                      innerPlanes=planes,planningOnly=True)
+    return result
 
 
 def route_input(board, settings):

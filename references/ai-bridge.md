@@ -1,4 +1,6 @@
-# AI Bridge：从连接到实际文件的操作手册
+# 旧版 AI Bridge 兼容手册
+
+仅适用于用户明确指定的旧接口。默认操作见[官方 CLI](official-cli.md)。
 
 用户的AI-EDA Bridge由MCP Server、EDA扩展和公开EDA SDK组成。先用已连接的MCP工具；工具未暴露但同一服务已有命令端口时，用本skill的`ai_bridge_client.cjs`。本页记录的是已读AI-EDA实现，不把其它网关的协议混进来。新任务的整条执行路线见[执行手册](execution-playbook.md)。
 

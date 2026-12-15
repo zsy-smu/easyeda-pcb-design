@@ -1,0 +1,351 @@
+{
+  "ads1015": {
+    "blob": "f377d9d5376f1f4625cfb971e10f763d8a6e0a91",
+    "nets": [
+      "SCL",
+      "SDA",
+      "ALERT",
+      "ADDR"
+    ],
+    "path": "Adafruit ADS1015 ADC STEMMA QT.brd",
+    "repo": "adafruit/ADS1X15-Breakout-Board-PCBs",
+    "sha256": "d635801d947229adf46931b9e150b0b8ab61cd0cb9f27adbad825bba34061add",
+    "split": "development",
+    "url": "https://github.com/adafruit/ADS1X15-Breakout-Board-PCBs/blob/master/Adafruit%20ADS1015%20ADC%20STEMMA%20QT.brd"
+  },
+  "adxl": {
+    "blob": "ac74d3536551b78e43b035e0926dabb05782ae0b",
+    "nets": [
+      "CS",
+      "CS_3V",
+      "INT1",
+      "INT2",
+      "SDO"
+    ],
+    "path": "ADXL345 STEMMA QT.brd",
+    "repo": "adafruit/Adafruit_ADXL345_PCB",
+    "sha256": "1dda7529faac26f3a075fa7c4ec9e705adc9aa0ae46119f785a8f67781a3fe7e",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit_ADXL345_PCB/blob/master/ADXL345%20STEMMA%20QT.brd"
+  },
+  "amp": {
+    "blob": "21b9f5e2ce790976bc29be8a675ac1d2fe2d683d",
+    "nets": [
+      "SD"
+    ],
+    "path": "Adafruit PAM8302.brd",
+    "repo": "adafruit/Adafruit-PAM8302-Mono-Amplifier-PCB",
+    "sha256": "e00f287eefc0a0215b000706f5ae9f04696781d66c25c60ff1ac328126fcdda5",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-PAM8302-Mono-Amplifier-PCB/blob/master/Adafruit%20PAM8302.brd"
+  },
+  "bme680": {
+    "blob": "5a9ce6313d95ec9c46d377a48e38402c20aeee8d",
+    "nets": [
+      "SDI_3V",
+      "SCK_3V",
+      "CS_3V",
+      "SDO/ADR",
+      "SDI/SDA",
+      "SCK/SCL",
+      "CS"
+    ],
+    "path": "Adafruit BME680 Original.brd",
+    "repo": "adafruit/Adafruit-BME680-PCB",
+    "sha256": "98049d03569dd802e29e652895164eaea6bf98c21ebb44bedcf514e28bf0fe28",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-BME680-PCB/blob/master/Adafruit%20BME680%20Original.brd"
+  },
+  "bno055": {
+    "blob": "61fcb34e4c3dd53914bf9503956956c4d0716be9",
+    "nets": [
+      "INT_3V",
+      "PS1_3V",
+      "PS0_3V",
+      "NRESET_3V",
+      "RESET"
+    ],
+    "path": "Adafruit BNO055 STEMMA QT.brd",
+    "repo": "adafruit/Adafruit-BNO055-Breakout-PCB",
+    "sha256": "f3beeaba3b9b8b36b72486bb36e5402a7707927164a0961747fd45bdb1ec0404",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-BNO055-Breakout-PCB/blob/master/Adafruit%20BNO055%20STEMMA%20QT.brd"
+  },
+  "boost": {
+    "blob": "640bc2468bb0a936ee6d529f346a21e0f7a31b11",
+    "nets": [
+      "ENABLE",
+      "LBO"
+    ],
+    "path": "Adafruit PowerBoost 1000C Rev B.brd",
+    "repo": "adafruit/Adafruit-PowerBoost-1000C",
+    "sha256": "a7cf8c4e0de0597d009340d0f4f226e90fb3a21f8a44586d50fb94d56a8ab352",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-PowerBoost-1000C/blob/master/Adafruit%20PowerBoost%201000C%20Rev%20B.brd"
+  },
+  "can": {
+    "blob": "3cb39035872f0da449cace97c668eed27acbc879",
+    "nets": [
+      "CAN1_S",
+      "CAN1_TX",
+      "CAN1_RX"
+    ],
+    "path": "Adafruit CAN Pal Breakout.brd",
+    "repo": "adafruit/Adafruit-CAN-Pal-PCB",
+    "sha256": "c4465ef10bc37959d6d2b6f4ae72526831b1785e7a1cf8acf00d8842063f69ae",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-CAN-Pal-PCB/blob/main/Adafruit%20CAN%20Pal%20Breakout.brd"
+  },
+  "canbff": {
+    "blob": "7614679c472e08a9dea8dabf7d6961734eb415f5",
+    "nets": [
+      "CAN_INT",
+      "CAN_CS",
+      "CAN_STBY",
+      "CAN_RESET",
+      "TX",
+      "RX"
+    ],
+    "path": "Adafruit CAN Bus BFF.brd",
+    "repo": "adafruit/Adafruit-CAN-Bus-BFF-PCB",
+    "sha256": "696760d5bab35b52f9e3a3cc418e1bd0b9e69ab29042212dda33ae4a09c2bde9",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-CAN-Bus-BFF-PCB/blob/main/Adafruit%20CAN%20Bus%20BFF.brd"
+  },
+  "cp2104": {
+    "blob": "0c415f38d22f1d976df598025b1c02d24d4f82f8",
+    "nets": [
+      "DCD",
+      "DSR",
+      "RI",
+      "GPIO2",
+      "GPIO3",
+      "SUSP",
+      "#SUSP"
+    ],
+    "path": "Adafruit CP2104 Friend.brd",
+    "repo": "adafruit/Adafruit-CP2104-Friend-PCB",
+    "sha256": "e3f7afd48fe2b5a62920208cae0ce78bb9f19e813f368ce1223fb3699d95b3a2",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-CP2104-Friend-PCB/blob/master/Adafruit%20CP2104%20Friend.brd"
+  },
+  "dcdc": {
+    "blob": "3127bb5a8e53b0ef52141bac69a74f3eaf23193d",
+    "nets": [
+      "EN"
+    ],
+    "path": "Adafruit MPM3610.brd",
+    "repo": "adafruit/Adafruit-MPM3610-PCB",
+    "sha256": "8026c7b02718230ea1bf308607b2a385e8a6c43c9fe3d7e85474357c54f96cce",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-MPM3610-PCB/blob/master/Adafruit%20MPM3610.brd"
+  },
+  "ds1307": {
+    "blob": "f14ec018220f76fc5ef4710c8dd27781e7804baa",
+    "nets": [
+      "SCL",
+      "SDA",
+      "SQW"
+    ],
+    "path": "DS1307 Rev B.brd",
+    "repo": "adafruit/DS1307-breakout-board",
+    "sha256": "ae99ee474b9a69ff822ea5a4571ee6e3b8ffcf42609e20a1ba296f9bb6c23ae6",
+    "split": "development",
+    "url": "https://github.com/adafruit/DS1307-breakout-board/blob/master/DS1307%20Rev%20B.brd"
+  },
+  "ds3231": {
+    "blob": "7f3413130a6e2a703acb3a75ffbb69ada47d840a",
+    "nets": [
+      "SCL",
+      "SDA",
+      "SQW",
+      "!RTC_RST"
+    ],
+    "path": "Adafruit DS3231 RTC Breakout.brd",
+    "repo": "adafruit/Adafruit-DS3231-Precision-RTC-Breakout-PCB",
+    "sha256": "94eccdcaa3acb66e469c0b006a539d414744f3d20d641aa573c948a81c32cc66",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-DS3231-Precision-RTC-Breakout-PCB/blob/master/Adafruit%20DS3231%20RTC%20Breakout.brd"
+  },
+  "esp32": {
+    "blob": "b0bbbbaeba996f850c2a64530438d35ef482e9d1",
+    "nets": [
+      "IO16",
+      "IO17",
+      "IO21",
+      "GPIO0"
+    ],
+    "path": "Adafruit HUZZAH32 ESP32 Feather.brd",
+    "repo": "adafruit/Adafruit-HUZZAH32-ESP32-Feather-PCB",
+    "sha256": "992bffd6f20cd5fb8087a5008e6154a038db17f7a3e3fe9dad4bcff48adc0200",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-HUZZAH32-ESP32-Feather-PCB/blob/master/Adafruit%20HUZZAH32%20ESP32%20Feather.brd"
+  },
+  "esp32c3": {
+    "blob": "99c6946d4a1fc274b29b220c819973677988d878",
+    "nets": [
+      "BOOT",
+      "RX",
+      "TX",
+      "NEOPIX"
+    ],
+    "path": "Adafruit QT Py ESP32-C3.brd",
+    "repo": "adafruit/Adafruit-QT-Py-ESP32-C3-PCB",
+    "sha256": "629effaf43d2b46e0b0d41e3e65eecc33b8e5d75da1336589cde89e68426bbe9",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-QT-Py-ESP32-C3-PCB/blob/main/Adafruit%20QT%20Py%20ESP32-C3.brd"
+  },
+  "ft232": {
+    "blob": "e60494cb0f862e034078fd5a998c167c0bf3c7e8",
+    "nets": [
+      "C0",
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5"
+    ],
+    "path": "Adafruit FT232H Original.brd",
+    "repo": "adafruit/Adafruit-FT232H-Breakout-PCB",
+    "sha256": "e358403a5db18e8837f0b8d14c07bb6bee06bf290972c3fb035b0b287202e6a4",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-FT232H-Breakout-PCB/blob/master/Adafruit%20FT232H%20Original.brd"
+  },
+  "ftdi": {
+    "blob": "db81567de75bbf879bab6b95a849f554ee41bb16",
+    "nets": [
+      "CTS",
+      "TX",
+      "RX",
+      "DTR",
+      "RTS"
+    ],
+    "path": "Adafruit FTDI Friend Rev A.brd",
+    "repo": "adafruit/Adafruit_FTDI-Friend-PCB",
+    "sha256": "a30640e7a7700655e78d7f6b08496393efbd50762d702930bc5b5fde2d7e6853",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit_FTDI-Friend-PCB/blob/master/Adafruit%20FTDI%20Friend%20Rev%20A.brd"
+  },
+  "ina219": {
+    "blob": "4c60c98544b16fe8dcfce5438e8d1b2c92816882",
+    "nets": [
+      "SCL",
+      "SDA",
+      "ADDR0",
+      "ADDR1"
+    ],
+    "path": "Adafruit INA219 STEMMA QT.brd",
+    "repo": "adafruit/Adafruit-INA219-Current-Sensor-PCB",
+    "sha256": "2a114d101bf924a550649b8eadee45d16584debab93e88410f6f2ab86a05fb45",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-INA219-Current-Sensor-PCB/blob/master/Adafruit%20INA219%20STEMMA%20QT.brd"
+  },
+  "mux": {
+    "blob": "5d0807391aa01d99c9fcc424914ee5e880e09125",
+    "nets": [
+      "0SDA",
+      "0SCL",
+      "1SDA",
+      "1SCL",
+      "2SDA",
+      "2SCL",
+      "3SDA",
+      "3SCL"
+    ],
+    "path": "Adafruit TCA9548A.brd",
+    "repo": "adafruit/Adafruit-TCA9548A-I2C-Multiplexer-PCB",
+    "sha256": "30daff5274a01c51231acf7d136e7b2792a78b3eded8966ac974686c0959cb44",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-TCA9548A-I2C-Multiplexer-PCB/blob/master/Adafruit%20TCA9548A.brd"
+  },
+  "pt100": {
+    "blob": "f587f8868ef22ed8c7a3dc6ae3205d83dfa1acec",
+    "nets": [
+      "CS_5V",
+      "DRDY",
+      "SDO",
+      "SDI_5V"
+    ],
+    "path": "Adafruit MAX31865.brd",
+    "repo": "adafruit/Adafruit-MAX31865-PCB",
+    "sha256": "d7a818eea5034ef4332b614f41007e14caf73e8c58410d963cfa389bc30e966d",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-MAX31865-PCB/blob/master/Adafruit%20MAX31865.brd"
+  },
+  "pwm": {
+    "blob": "4ca74e63242841a0d8bea589bc05ac07daf3caf4",
+    "nets": [
+      "PWM0",
+      "PWM1",
+      "PWM2",
+      "PWM3",
+      "PWM4",
+      "PWM5",
+      "PWM6",
+      "PWM7"
+    ],
+    "path": "Adafruit PCA9685 rev C.brd",
+    "repo": "adafruit/Adafruit-16-Channel-PWM-Servo-Driver-PCB",
+    "sha256": "803e6388dd025d2ef9312a7fbe731b7fd5edbd495ca3e93b6ade830a58212da0",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-16-Channel-PWM-Servo-Driver-PCB/blob/master/Adafruit%20PCA9685%20rev%20C.brd"
+  },
+  "stm32": {
+    "blob": "0e9032b73f3c8115bd2fc594a8071e7838fc931c",
+    "nets": [
+      "D11",
+      "D12",
+      "D5",
+      "D6",
+      "D9",
+      "D10"
+    ],
+    "path": "Adafruit Feather STM32F405 Express.brd",
+    "repo": "adafruit/Adafruit-Feather-STM32F405-Express-PCB",
+    "sha256": "9357dc1dddde01fd5e93a1eebd5ae37742d1e55f0dd7190d0b39456d39b1df5b",
+    "split": "blind",
+    "url": "https://github.com/adafruit/Adafruit-Feather-STM32F405-Express-PCB/blob/master/Adafruit%20Feather%20STM32F405%20Express.brd"
+  },
+  "trinket": {
+    "blob": "e7b3850272967c6b4c3f1b8269daf50f173d75cb",
+    "nets": [
+      "B0",
+      "B1",
+      "B2",
+      "RESET"
+    ],
+    "path": "Adafruit Trinket 3.3V.brd",
+    "repo": "adafruit/Adafruit-Trinket-PCB",
+    "sha256": "f0b34b7eb81064aca6b893dd5bfb28eba59a6de152519c6ea6d10c8cb5c7265a",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-Trinket-PCB/blob/master/Adafruit%20Trinket%203.3V.brd"
+  },
+  "tsl": {
+    "blob": "a2414804f6e96d3822e17d81bccd617706cf9989",
+    "nets": [
+      "SCL",
+      "SDA",
+      "SCL_3V",
+      "SDA_3V",
+      "INT"
+    ],
+    "path": "Adafruit TSL2591 Original.brd",
+    "repo": "adafruit/Adafruit-TSL2591-Breakout-PCB",
+    "sha256": "49de90870a0debf7759aaedafe0dbdc518e3b70868be71c623e9fd0f623b8e54",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-TSL2591-Breakout-PCB/blob/master/Adafruit%20TSL2591%20Original.brd"
+  },
+  "vcnl": {
+    "blob": "6ce8356ec2c5f881fce8f62ffe59d93bacacce93",
+    "nets": [
+      "SCL",
+      "SDA",
+      "INT"
+    ],
+    "path": "Adafruit VCNL4010.brd",
+    "repo": "adafruit/Adafruit-VCNL40X0-PCB",
+    "sha256": "21e5f50e0123342df3c730033b2a0252b7583620933265dea057a58be99b066b",
+    "split": "development",
+    "url": "https://github.com/adafruit/Adafruit-VCNL40X0-PCB/blob/master/Adafruit%20VCNL4010.brd"
+  }
+}

@@ -7,7 +7,7 @@
 
 **适用场景：** 新板设计、原理图整理、PCB 布局布线、改板、审查及有资料支持的复刻。重点是连接正确、机械可装、保存有效、检查范围清楚。
 
-This Chinese-first agent skill covers EasyEDA workflows, guarded Bridge access, bounded joint routing for ordinary two-layer nets, placement rules, native geometry readback, power-path checks, and CAM revision comparison. The routing tools generate offline candidates from explicit constraints. Live editing requires an existing EasyEDA backend.
+This repository provides a Chinese-first agent skill for EasyEDA workflows, a guarded adapter for the official EasyEDA Pro desktop CLI, offline validators, a bounded fixed-width two-layer connection planner, and an anchored plane candidate generator. It does **not** bundle the EDA extension/server or a complete autonomous board-placement/routing engine. Hardware examples describe historical lessons, not qualified reference designs.
 
 ## 包含什么
 
@@ -15,10 +15,12 @@ This Chinese-first agent skill covers EasyEDA workflows, guarded Bridge access, 
 |---|---|
 | [SKILL.md](SKILL.md) | 工作入口：判断当前阶段，只加载相关参考 |
 | [references/](references/) | 电气审查、原理图连接保持、PCB 布局、原生保存与接口差异 |
-| [AI Bridge操作手册](references/ai-bridge.md) | 已有Bridge的连接、协议、参数、身份与单位、批量失败和真实文件导出 |
+| [官方 CLI 操作手册](references/official-cli.md) | 选择已有会话或打开本地副本、核对文档、执行脚本、读回和导出 |
 | [完整任务执行手册](references/execution-playbook.md) | 从需求/选型到原理图、布局、布线、实铜与往返验收的执行步骤 |
-| [布局方法](references/layout-method.md) | 最大本体、操作空间、功率/反馈回路、候选比较及常见挤压/绕线问题 |
 | [联合试布与定量验收](references/competitive-workflows.md) | 双层多网回退与功能组让位、布局距离、通道容量、原生回读及制造改版检查 |
+| [控制板首版与改版检查](references/controller-review.md) · [关键走线](references/critical-routes.md) | 保护与压降、复位及供电支路、晶振与 ADC、双 CAN 端接、固定铜区避让 |
+| [整板布局与试布](references/board-lab.md) · [共享通道](references/negotiated-routing.md) · [自适应试布](references/adaptive.md) | 明确参考层与布线范围，按真实几何比较候选，保留未布通原因 |
+| [布局方法](references/layout-method.md) | 最大本体、操作空间、功率/反馈回路、候选比较及常见挤压/绕线问题 |
 | [基础核对](references/design-foundations.md) / [完整故障处理案例](references/worked-failures.md) | 电源预算、启动/脚网、去耦/回流，以及双板实际问题的证据、操作与复验 |
 | [局部路由](references/local-routing.md) / [地铜生成](references/ground-tool.md) | 固定线宽避障、真实via、受限搜索、真实锚点和孔洞保持；只生成离线候选 |
 | [实际铜检查](references/copper-tool.md) | 真正Gerber+PTH/NPTH逐焊盘覆盖与短/断检查，附可生成的坏板/修复板反例 |
@@ -37,7 +39,7 @@ flowchart LR
   D -->|阻塞反馈| C
 ```
 
-实际编辑优先使用已有后台接口；一个编辑器只保留一个写入者。局部修改检查受影响部分，批量操作前抽查真实封装、坐标、单位和保存行为。接口成功、DRC、实际铜连接和最终导出文件分别验证，避免重复检查与伪成功。
+实际编辑默认使用官方 CLI；一个编辑器只保留一个写入者。局部修改检查受影响部分，批量操作前抽查真实封装、坐标、单位和保存行为。接口成功、DRC、实际铜连接和最终导出文件分别验证，避免重复检查与伪成功。
 
 ## 安装与使用
 
@@ -59,7 +61,7 @@ git clone https://github.com/zsy-smu/easyeda-pcb-design.git .agents/skills/easye
 
 ```text
 $easyeda-pcb-design 根据现有需求重新设计一块双层电源载板。
-先核对模块输入范围、负载电流与接口机械尺寸；通过已连接的后台接口工作。
+先核对模块输入范围、负载电流与接口机械尺寸；通过官方 CLI 核对目标后工作。
 保留旧工程，交付可编辑工程、BOM、检查结果和接线说明。
 ```
 
@@ -68,20 +70,18 @@ $easyeda-pcb-design 只检查这份实际 Gerber ZIP 的板框、铜层和钻孔
 按我提供的制造要求比较，报告未支持或无法验证的对象，不修改原工程。
 ```
 
-**绘图前提：** 使用者需要自行配置可用的 EasyEDA 后台接口、扩展或 MCP，并验证版本与读写能力。本仓库不包含这些连接组件，也不会自动安装或启动服务。没有连接时仍可使用下面的离线检查器。
-
-使用用户已有AI-EDA Bridge时，优先调用当前实际暴露的`eda_*`工具；也可用随附客户端连接其8766命令端口。8765是扩展端口，49620–49629是另一套API Gateway，不能混用协议。先读[操作手册](references/ai-bridge.md)，再执行轻量检查：
+专业版桌面客户端 V4.1.70 起内置官方 CLI。文档操作使用 V4.1.79 起提供的就绪检查。可先运行以下命令，按[官方 CLI 操作手册](references/official-cli.md)选择工程和文档。离线检查器可单独使用。
 
 ```powershell
-node scripts/ai_bridge_client.cjs describe --bridge-root "D:/ai-eda" --out "D:/pcb-task/bridge-build.json"
-node scripts/ai_bridge_client.cjs probe --out "D:/pcb-task/bridge-probe.json"
+python scripts/lceda_cli.py doctor
+python scripts/lceda_cli.py sessions
 ```
 
-路径替换为本机实际位置，输出父目录须已创建。Node22+可直接使用内置WebSocket；旧版Node可从已有Bridge依赖加载`ws`。客户端不自动装依赖、不重启EDA、不重放写操作，也不把响应成功当作设计验收。
+使用非默认安装目录可传 `--exe` 或设置 `LCEDA_PRO_EXE`。只有明确指定旧扩展时才使用 [AI Bridge 兼容入口](references/ai-bridge.md)。
 
 ## 运行检查工具
 
-Python 3.10+。网表、矩形布局约束、电源路径、证据和交付检查使用标准库。制造、实体铜、放置试摆、通道几何、路由及 CAM 差分需要 Shapely 2.x。
+Python 3.10+。网表、布局约束、证据和交付检查使用标准库；制造/实体铜、局部路由与地铜几何工具另需 Shapely 2.x。
 
 ```bash
 python -m venv .venv
@@ -96,6 +96,7 @@ python -m venv .venv
 ```bash
 python scripts/compare_netlists.py assets/examples/netlist-expected.json assets/examples/netlist-actual.json --out ../netlist-report.json
 python scripts/check_layout.py assets/examples/layout-requirements.json assets/examples/layout-actual.json --out ../layout-report.json
+python scripts/check_critical_routes.py assets/examples/critical-source.json assets/examples/critical-rules.json --out ../critical-report.json
 python scripts/run_regression.py --out ../pcb-skill-regression.json
 ```
 
@@ -116,9 +117,13 @@ python scripts/run_regression.py --out ../pcb-skill-regression.json
 | `check_route_readback.py` | 在同一 PCB 的保存后几何中核对原铜、计划路径、线宽、层、实际镀孔和端点连通 |
 | `check_reference_projection.py` | 四层外侧信号路径与相邻参考铜的投影初筛 |
 | `audit_power_path.py` · `compare_cam_revisions.py` | 按明确额定和实际几何核对各段压降、损耗与瓶颈；逐成员量化制造包在授权范围外的变化 |
+| `inspect_pcb_snapshot.py` · `check_critical_routes.py` | 读取原生源码，检查关键支路线长、换层、相邻线边和指定脚网，提示固定铜区需复核的改动 |
+| `plan_board_routes.py` · `anneal_board_placement.py` · `plan_negotiated_routes.py` | 比较普通网的布线和布局候选，检查共享通道竞争与指定参考面 |
+| `review_power_geometry.py` | 双层电源和返回路径、显式线宽与敏感网间距初筛 |
 | `build_ground_plane.py` | 指定锚定焊盘的实心铜候选；孔洞无损分割、异网与机械避让，不直接写EDA |
 | `check_copper_connectivity.py` | 实际两面Gerber+全部PTH/NPTH，焊盘覆盖率、短/断、NC和浮岛；受限语法明确拒绝 |
 | `run_copper_benchmarks.py` | 生成10组坏板/修复版制造样例、独立预期与报告；坏例必须失败、修复例必须通过 |
+| `lceda_cli.py` 和 `lceda_document.js` | 官方 CLI 会话、工程和文档校验，源码、DRC、受控脚本和 Gerber ZIP |
 | `ai_bridge_client.cjs` | 已有Bridge的静态协议清单、轻量探针、带工程/页/类型校验的调用及实际文件字节取回 |
 | `run_regression.py` | 运行软件测试并记录输入哈希、失败与跳过；报告须写在 skill 目录外 |
 

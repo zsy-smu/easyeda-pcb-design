@@ -10,10 +10,10 @@ ARC_ERROR = 0.00025
 MARGIN = 0.001
 
 
-def path_points(path):
+def path_points(path, scale=POURED_SCALE):
     if not isinstance(path, list) or len(path) < 5:
         raise InputError("Missing POURED path")
-    points = [tuple(number(v) * POURED_SCALE for v in path[:2])]
+    points = [tuple(number(v) * scale for v in path[:2])]
     i, command = 2, None
     while i < len(path):
         if isinstance(path[i], str):
@@ -23,7 +23,7 @@ def path_points(path):
         if not size or i + size > len(path):
             raise InputError("Unsupported or truncated POURED path")
         values = [number(v) for v in path[i:i + size]]
-        end = tuple(v * POURED_SCALE for v in values[-2:])
+        end = tuple(v * scale for v in values[-2:])
         if command == "ARC":
             start = points[-1]
             theta = math.radians(values[0])

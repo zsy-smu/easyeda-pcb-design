@@ -1,5 +1,9 @@
 # 可移植软件回归
 
+`test_critical_routes.py` 用合成 CLI 回执测试复位绕线、分支、同名跨层线、异网过孔、旋转、脚网及终端多接、同层线边、固定铜区复核、错误身份和文件保护。可直接运行 `python tests/test_critical_routes.py`，再按下文跑全量。
+
+`test_lceda_cli.py` 使用模拟的 CLI 返回值和 Node 假编辑器，测试文档身份、切页、超时、DRC 判定、源码身份和 ZIP 完整性。原生验收另用独立工程副本，依次检查探针、选择图页和 PCB、错误目标拦截、基线 DRC、保存后重开、实际 Gerber 文件。按[官方 CLI 手册](official-cli.md)执行，记录本次软件版本和原有检查项。
+
 新增工具的回归还覆盖：包络包含时建议位移必须真正分开、显式本体不被焊盘框覆盖、非有限数拒绝、稳态线宽不被项目最小值压低、脉冲/差分/爬电不凭预设自动定值、原生UTF-16/tab报告、多单元身份、同内容不同库引用，以及总ZIP/不支持版本不得当空工程通过。它们验证软件边界，不证明真实EDA重导入或电气性能。
 
 `test_bridge_client.py`调用Node内置测试器执行`test_bridge_client.cjs`，使用假WebSocket测试ID相关、错误分层、身份前后校验、批量部分失败、超时不重放、文件回执和本地协议清单；不连接真实EDA、不启动Bridge。没有Node时会明确跳过，不能称在线能力已验收。直接运行可用`node --test --test-reporter=tap tests/test_bridge_client.cjs`。

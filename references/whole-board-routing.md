@@ -1,5 +1,7 @@
 # 整板布线规划与堵点处理
 
+对 MCU 板先核[关键脚网及走线](critical-routes.md)。先保护每个本地回路，普通网完成后按相同规则复核，不能用飞线清零覆盖换层或间距退化。
+
 用于包含多个功能区的新板、整板重布，或几个局部方案各自能布通却无法同时成立的情况。输出是能驱动摆放、走线和返工的网络清单与通道约束。局部改字和同铜形合并按原有流程处理。
 
 ## 摆放前把网络分到实际出口
@@ -28,6 +30,10 @@
 两层板上，在关键线下方把底面地的连续区域和被普通线割开的地方标出来。四层板按实际物理叠层把每段信号投影到相邻参考层，检查平面分区、槽、连续的过孔避让区以及很窄的连接颈。全局同名 GND 仍可能在信号脚下形成局部缺口，回流会绕开该缺口。设计时先改路线或平面安排。铺铜后按实际填充复核一遍。 [TI 高速布局的参考地开槽例](https://www.ti.com/lit/an/scaa082a/scaa082a.pdf) · [TI 过孔与反焊盘](https://www.ti.com/document-viewer/lit/html/SSZTCM4)
 
 ### 四层参考铜投影检查
+
+优先查看 `netSummary`。按网络汇总外层 LINE，`nonPreferredMm` 是邻层参考网与指定参考网不同的线长。`gapAlongCenterMm` 是未覆盖的中心线总长。`gapOutsideMatchedDrillsMm` 仅扣除位置和孔径均在 0.001 mm 内唯一匹配的同网过孔钻孔，仍保留反焊盘等其他缺口。各段可能相交，长度之和不能当成实际回流距离。按 `gapSegmentIds` 查 `gapPathsMm` 的坐标。外层 FILL 的投影另列在 `signalFills`。
+
+先查 `unverifiedViaIds`，再查 `referenceChangeViaIds`。前者只有部分信号铜可见，需核对封装焊盘。后者表示邻层参考网发生变化。两者都不能直接判为电气故障。每个内层指定独立 Gerber。遗漏压缩包内可识别的 DRL、XLN、EXC 或 M48 钻孔文件会中止，仍需按制造清单确认导出完整。仅对已知通孔工艺使用，盲埋孔另审。
 
 ```powershell
 python scripts/check_reference_projection.py PROJECT.epro EXPORT.zip SETTINGS.json --out REPORT.json

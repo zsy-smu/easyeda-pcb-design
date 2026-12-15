@@ -1,0 +1,61 @@
+{
+  "schema": "easyeda-critical-routes/v1",
+  "project": "demo-project",
+  "pcb": "demo-pcb",
+  "sourceUnit": "mm",
+  "rules": [
+    {
+      "kind": "path",
+      "id": "reset-cap",
+      "basis": "Synthetic example only: local reset branch",
+      "net": "RST",
+      "start": {
+        "pin": "U1.7",
+        "footprint": "U1-demo",
+        "offsetMm": [
+          0,
+          0
+        ]
+      },
+      "end": {
+        "pin": "C1.1",
+        "footprint": "C1-demo",
+        "offsetMm": [
+          -1,
+          0
+        ]
+      },
+      "maxMm": 4,
+      "maxChanges": 0
+    },
+    {
+      "kind": "layers",
+      "id": "clock-layer",
+      "basis": "Synthetic example only: keep clock on top",
+      "net": "CLK",
+      "allowed": [
+        1
+      ],
+      "maxVias": 0
+    },
+    {
+      "kind": "spacing",
+      "id": "clock-analog",
+      "basis": "Synthetic example only: trace edge clearance",
+      "net": "CLK",
+      "otherNet": "ADC",
+      "minMm": 0.7
+    },
+    {
+      "kind": "pins",
+      "id": "reset-pins",
+      "basis": "Synthetic two-pin net in this fixture",
+      "net": "RST",
+      "pins": [
+        "U1.7",
+        "C1.1"
+      ],
+      "exclusive": true
+    }
+  ]
+}

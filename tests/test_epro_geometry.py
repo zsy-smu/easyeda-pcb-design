@@ -60,6 +60,45 @@ def make_archive(board_extra=(), footprint_extra=(), multiple=False, side=1, ext
 
 @unittest.skipUnless(HAS_GEOMETRY, "Shapely 2.x unavailable")
 class EproGeometry(unittest.TestCase):
+    def test_embedded_footprint_requires_unique_uuid(self):
+        with ZipFile(BytesIO(make_archive())) as src:
+            files = {k:src.read(k) for k in src.namelist()}
+        data = files.pop("FOOTPRINT/lib.efoo")
+        head, rest = data.split(b"\n", 1)
+        local = head + b'\n["HEAD",{"uuid":"lib"}]\n' + rest + b"\n"
+        def build(prefix, duplicate=False):
+            buf = BytesIO()
+            with ZipFile(buf,"w") as z:
+                for k,v in files.items():
+                    z.writestr(k,prefix+v if k.endswith(".epcb") else v)
+                if duplicate:
+                    z.writestr("FOOTPRINT/lib.efoo",data)
+            return buf.getvalue()
+        b = adapter.extract(build(local))
+        self.assertEqual(b["embeddedFootprints"],["lib"])
+        self.assertEqual(b["copper"],adapter.extract(make_archive())["copper"])
+        for bad in (build(local,True),build(local*2),build(local.replace(b'"lib"',b'""')),
+                    build(local.replace(b'"FOOTPRINT"',b'"PCB"'))):
+            with self.assertRaises(adapter.InputError):
+                adapter.extract(bad)
+
+    def test_inscribed_outlines_and_teardrop_units(self):
+        for path in (["R", -100,100,200,200,0,20], ["CIRCLE",0,0,100]):
+            area=adapter.polygon(adapter.outline_points(path))
+            self.assertEqual(area.bounds,(-2.54,-2.54,2.54,2.54))
+            self.assertLess(area.area,5.08**2)
+        with self.assertRaises(adapter.InputError):
+            adapter.outline_points(["R",0,0,100,90,30,0])
+        line=["LINE","trace",0,"SIGNAL",1,25,25,40,25,5,0]
+        drop=["TEARDROP","fillet","SIGNAL",1,[25,25,"L",40,25,"ARC",45,40,30,"L",25,25]]
+        b=adapter.extract(make_archive([line,drop,["CONNECT","fillet",["trace"]]]))
+        p=next(o for o in b["copper"] if o["id"]=="fillet")
+        self.assertGreater(len(p["points"]),4)
+        self.assertAlmostEqual(p["points"][0][0],.635)
+        self.assertEqual(p["geometryTolerance"],.001)
+        with self.assertRaises(adapter.InputError):
+            adapter.extract(make_archive([line,drop,["CONNECT","fillet",["other"]]]))
+
     def test_rotation_plated_drill_offset_and_unconnected_copper(self):
         result = adapter.extract(make_archive())
         copper = {o["id"]: o for o in result["copper"]}

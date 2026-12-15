@@ -37,14 +37,14 @@ def corridor_obstacles(spec):
     return sorted(hits, key=lambda o: (o["gapMm"] - o["requiredGapMm"], o["id"]))[:12]
 
 
-def validate_group(board, request):
+def validate_group(board, request, *, limit=32):
     if board.get("schema") != GEOMETRY_SCHEMA or board.get("copperLayers") != [1, 2]:
         raise InputError("Expected a supported two-layer EPRO geometry snapshot")
     if request.get("schema") != "easyeda-route-group-input/v1" or request.get("sourceRevision") != board["sourceRevision"]:
         raise InputError("Group input must bind the exact sourceRevision")
     jobs = request["connections"]
-    if not isinstance(jobs, list) or not 1 <= len(jobs) <= 32:
-        raise InputError("Supply 1–32 explicitly ordered connections")
+    if not isinstance(jobs, list) or not 1 <= len(jobs) <= limit:
+        raise InputError(f"Supply 1–{limit} explicitly ordered connections")
     rules = request["rules"]
     if ROUTE_FIELDS & rules.keys() or "schema" in rules:
         raise InputError("Supply each net, endpoints and width in its connection")
@@ -70,7 +70,7 @@ def validate_group(board, request):
     return jobs, rules
 
 
-def try_connection(board, rules, job, reverse=False):
+def try_connection(board, rules, job, reverse=False, *, trace_regions=None, guidance=None):
     clearances = rules["clearanceByNet"]
     net = job["net"]
     ends = {key: job[key] for key in ROUTE_FIELDS}
@@ -78,7 +78,10 @@ def try_connection(board, rules, job, reverse=False):
         ends["fromPadId"], ends["toPadId"] = ends["toPadId"], ends["fromPadId"]
     spec = route_input(board, dict(rules, **ends, schema="easyeda-local-route-input/v1",
                                   clearanceByNet={k: max(v, clearances[net]) for k, v in clearances.items()}))
-    candidate = plan(spec)
+    if guidance is not None:
+        candidate = plan(spec, trace_regions=trace_regions, guidance=guidance)
+    else:
+        candidate = plan(spec) if trace_regions is None else plan(spec, trace_regions=trace_regions)
     if reverse:
         candidate.update(fromPadId=job["fromPadId"], toPadId=job["toPadId"])
         candidate["tracks"].reverse()
