@@ -1,5 +1,11 @@
 # 可移植软件回归
 
+调整候选过孔时用 `test_via_alignment.py` 检查位移边界、固定孔冲突、余量回退、分支跳过和尝试计数。
+
+布线和布局改动先跑 `python -m unittest discover -s tests -p "test_route_recovery.py"`，再跑下述全量检查。重点复核 `test_pin_escape.py` 的焊盘连接证据、`test_site_search.py` 的位姿筛选和原方案保护、`test_distance_index.py` 的逐项距离对照，以及 `test_route_view.py` 的复算、输入哈希和输出防覆盖。对照真实样板须另留几何与请求哈希，核对成功候选的逆序复算、失败时不泄出部分连接、预算上限和原文件不变。脚本回归不代替 EDA 或硬件验证。
+
+`tests/test_reference_transitions.py` 用四层合成板检验默认单面限制、逐网换层、错误层序或间距、过孔数量、两侧开窗、固定走线投影、同网折返、优先次序、预算内重试及原价评分。通过后还要用固定版图保留失败网做同预算对照，分别报告原有开窗与估算平面。
+
 `test_critical_routes.py` 用合成 CLI 回执测试复位绕线、分支、同名跨层线、异网过孔、旋转、脚网及终端多接、同层线边、固定铜区复核、错误身份和文件保护。可直接运行 `python tests/test_critical_routes.py`，再按下文跑全量。
 
 `test_lceda_cli.py` 使用模拟的 CLI 返回值和 Node 假编辑器，测试文档身份、切页、超时、DRC 判定、源码身份和 ZIP 完整性。原生验收另用独立工程副本，依次检查探针、选择图页和 PCB、错误目标拦截、基线 DRC、保存后重开、实际 Gerber 文件。按[官方 CLI 手册](official-cli.md)执行，记录本次软件版本和原有检查项。

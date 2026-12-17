@@ -511,10 +511,17 @@ def castel_pairs(root, b, r):
     return pairs
 
 
-def benchmark(key, raw, *, adaptive=True, seed=None, contacts=False, extended=False):
+def benchmark(key, raw, *, adaptive=True, seed=None, contacts=False, extended=False,
+              strategy=None, site_budget=None, preserve_baseline=False):
+    require(seed is not None or (site_budget is None and not preserve_baseline),
+            "Site search requires --hide-placement")
+    require(not preserve_baseline or site_budget is not None, "Specify --site-budget")
     b, r, m = normalize(key, raw)
     if adaptive:
         r["adaptive"] = True
+    if strategy is not None:
+        require(adaptive, "Select an adaptive strategy without --baseline")
+        r["twoLayerStrategy"] = strategy
     if contacts:
         require(adaptive and seed is None, "Use fixed adaptive routing for contacts")
         r["fixedPadContacts"] = castel_pairs(ET.fromstring(raw).find("drawing/board"), b, r)
@@ -530,6 +537,8 @@ def benchmark(key, raw, *, adaptive=True, seed=None, contacts=False, extended=Fa
         from anneal_board_placement import solve as place
 
         trial, req = hidden(raw, b, r, seed)
+        if site_budget is not None:
+            req.update(siteBudget=site_budget, preserveBaseline=preserve_baseline)
         plan = place(trial, req)
     original = author(raw, b, r)
     require(
@@ -554,6 +563,10 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--hide-placement", type=int, metavar="SEED")
     ap.add_argument("--baseline", action="store_true")
+    ap.add_argument("--two-layer-strategy", choices=("pin-first", "pin-pair"))
+    ap.add_argument("--site-budget", type=int, help="Pose screening limit for hidden placement")
+    ap.add_argument("--preserve-baseline", action="store_true",
+                    help="Run a second placement pool and guard the original route metrics")
     ap.add_argument(
         "--edge-contacts", action="store_true", help="Post-hoc check for overlapping CASTEL pads"
     )
@@ -573,6 +586,9 @@ def main():
             seed=args.hide_placement,
             contacts=args.edge_contacts,
             extended=args.extended,
+            strategy=args.two_layer_strategy,
+            site_budget=args.site_budget,
+            preserve_baseline=args.preserve_baseline,
         )
         require(args.brd.read_bytes() == raw, "Input changed")
         fresh()

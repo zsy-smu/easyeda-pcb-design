@@ -124,12 +124,68 @@ def physical_starts(index, enabled):
     return starts
 
 
-def bonded_pads(board, req, pads):
-    """Contract only explicit, coaxially drilled, physically overlapping annuli."""
+def _board_material(board, req):
     from build_ground_plane import shape, polygon
-    from shapely.geometry import Point
     from shapely.ops import unary_union
 
+    drills = {o["id"]: o for o in board["holes"]}
+    voids = unary_union([shape(o).buffer(0.005) for o in drills.values()])
+    area = polygon(board["board"]).difference(voids)
+    for o in req["rules"]["keepouts"]:
+        area = area.difference(shape(o))
+    return drills, area
+
+
+def _common_annulus(material, a, b, diameter):
+    from build_ground_plane import shape
+    from shapely.geometry import Point
+
+    drills, shared = material
+    for p in (a, b):
+        drill = drills.get(p["id"] + ":drill")
+        if not (set(p["layers"]) == {1, 2} and drill and drill["kind"] == "circle"
+                and drill.get("plated") is True and drill.get("net") == p["net"]
+                and xy(p) == xy(drill)
+                and drill["diameter"] < diameter <= min(p["width"], p["height"])
+                and not p.get("geometryTolerance")):
+            return False
+        shared = shared.intersection(Point(xy(p)).buffer(diameter / 2)).intersection(shape(p))
+    return not shared.buffer(-0.025).is_empty
+
+
+def contact_review(board, req, unresolved):
+    """Bounded hints only. Never infer a connection from a projected pad box."""
+    from itertools import combinations
+
+    groups = defaultdict(list)
+    declared = {i for pair in req.get("fixedPadContacts", [])
+                for i in (pair["anchor"], pair["member"])}
+    nets = set(unresolved)
+    for p in board["copper"]:
+        if (p["kind"] == "pad" and p["net"] in nets and p.get("componentId")
+                and set(p["layers"]) == {1, 2} and p["id"] not in declared
+                and not p.get("geometryTolerance")):
+            groups[p["net"], p["componentId"]].append(p)
+    material, checks, hints = None, 0, []
+    for group in sorted(groups):
+        for a, b in combinations(sorted(groups[group], key=lambda p: p["id"]), 2):
+            if checks >= 4096 or len(hints) == 64:
+                return hints
+            checks += 1
+            diameter = min(a["width"], a["height"], b["width"], b["height"])
+            if math.dist(xy(a), xy(b)) >= diameter:
+                continue
+            if material is None:
+                material = _board_material(board, req)
+            if _common_annulus(material, a, b, diameter):
+                hints.append(dict(net=a["net"], componentId=a["componentId"],
+                                  padIds=[a["id"], b["id"]], modelDiscMm=diameter,
+                                  action="Verify original pad outlines and plating. No connection assumed."))
+    return hints
+
+
+def bonded_pads(board, req, pads):
+    """Contract only explicit, coaxially drilled, physically overlapping annuli."""
     pairs = req.get("fixedPadContacts", [])
     require(isinstance(pairs, list) and len(pairs) <= 64, "Invalid fixed-pad contacts")
     if not pairs:
@@ -138,11 +194,7 @@ def bonded_pads(board, req, pads):
         req.get("adaptive") and board["copperLayers"] == [1, 2],
         "Fixed contacts require a two-layer adaptive request",
     )
-    drills = {o["id"]: o for o in board["holes"]}
-    voids = unary_union([shape(o).buffer(0.005) for o in drills.values()])
-    area = polygon(board["board"]).difference(voids)
-    for o in req["rules"]["keepouts"]:
-        area = area.difference(shape(o))
+    material = _board_material(board, req)
     merged = set()
     for entry in pairs:
         require(
@@ -163,20 +215,8 @@ def bonded_pads(board, req, pads):
             and b["id"] not in merged,
             "Same footprint and target net required",
         )
-        shared = area
-        for p in (a, b):
-            drill = drills.get(p["id"] + ":drill")
-            require(
-                set(p["layers"]) == {1, 2}
-                and drill
-                and drill["kind"] == "circle"
-                and xy(p) == xy(drill)
-                and drill["diameter"] < diameter <= min(p["width"], p["height"])
-                and not p.get("geometryTolerance"),
-                "Unsupported contact pad geometry",
-            )
-            shared = shared.intersection(Point(xy(p)).buffer(diameter / 2)).intersection(shape(p))
-        require(not shared.buffer(-0.025).is_empty, "No robust common annular copper on the board")
+        require(_common_annulus(material, a, b, diameter),
+                "Unsupported contact pad geometry or no robust common annular copper on the board")
         merged.add(b["id"])
     require(merged.isdisjoint(e["anchor"] for e in pairs), "Chained or cyclic fixed contacts")
     return merged

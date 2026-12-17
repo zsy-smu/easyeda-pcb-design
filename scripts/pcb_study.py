@@ -25,7 +25,7 @@ def key(value):
     return value
 
 
-def run(description, fields, solve):
+def run(description, fields, solve, *, binary=()):
     cli = argparse.ArgumentParser(description=description)
     for field in fields:
         cli.add_argument(field, type=Path)
@@ -34,8 +34,8 @@ def run(description, fields, solve):
     try:
         paths = {k: getattr(args, k) for k in fields}
         data = {k: p.read_bytes() for k, p in paths.items()}
-        doc = {k: v.decode("utf-8-sig") for k, v in data.items()}
-        result = solve(*(v if k == "ipc" else parse_json(v) for k, v in doc.items()))
+        doc = {k: v if k in binary else v.decode("utf-8-sig") for k, v in data.items()}
+        result = solve(*(v if k in binary or k == "ipc" else parse_json(v) for k, v in doc.items()))
         check(all(paths[k].read_bytes() == v for k, v in data.items()), "Input changed during study")
         result["sha256"] = {k: hashlib.sha256(v).hexdigest() for k, v in data.items()}
         body = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)

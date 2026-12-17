@@ -9,8 +9,10 @@ import sys
 
 from check_copper_connectivity import number, geometry_dependency
 from build_ground_plane import polygon, shape
-from plan_board_routes import execute, inventory, solve as route_board, require, bound
+from plan_board_routes import execute, inventory, solve as route_board, replay, require, bound
+from check_project_handoff import InputError
 from plan_local_route import core
+from placement_sites import assign, nearby_fixed, screen, guard_failures, subdivide_empty
 
 INPUT = "easyeda-board-placement-input/v1"
 
@@ -34,7 +36,47 @@ def move(pt, origin, pose):
     return a + pose[0], b + pose[1]
 
 
+class NoSeed(InputError):
+    """The permitted baseline seed sampler did not find a valid assignment."""
+
+
 def solve(board, req):
+    """Optional second placement pool with a non-regression guard on routed results."""
+    if "preserveBaseline" not in req:
+        return run_pool(board, req)
+    require(type(req["preserveBaseline"]) is bool, "Invalid baseline choice")
+    normal = {k: v for k, v in req.items() if k != "preserveBaseline"}
+    if not req["preserveBaseline"]:
+        return run_pool(board, normal)
+    require("siteBudget" in req, "Specify a site budget for guarded refinement")
+    bound(req["siteBudget"], 1, 50000)
+    try:
+        baseline = run_pool(board, {k: v for k, v in normal.items() if k not in ("siteBudget", "refineEmptySites")})
+    except NoSeed:
+        baseline = None
+    incumbent = baseline if baseline and baseline["status"] == "CANDIDATE" else None
+    improved = run_pool(board, normal, incumbent)
+    use_new = not incumbent or improved["status"] == "CANDIDATE"
+    result = improved if use_new else baseline
+    summary = dict(
+        selectedPool="screened" if use_new else "original",
+        originalStatus=baseline["status"] if baseline else "no_seed",
+        originalTrials=len(baseline["trials"]) if baseline else 0,
+        screenedTrials=len(improved["trials"]),
+        screenedReason=improved.get("reason"),
+        siteReview=improved["siteReview"],
+        rejectedByGuard=sum(bool(q.get("guardRejected")) for q in improved["trials"]),
+        rejectionReasons=dict(Counter(reason for q in improved["trials"]
+                                      for reason in q.get("guardReasons", []))),
+        totalExpansions=sum(q["expansions"] for pool in (baseline, improved)
+                            if pool for q in pool["trials"]),
+    )
+    if incumbent:
+        summary["originalMetrics"] = baseline["plan"]["metrics"]
+    return dict(result, refinement=summary)
+
+
+def run_pool(board, req, incumbent=None):
     geometry_dependency()
     from shapely.affinity import rotate, translate
 
@@ -42,7 +84,8 @@ def solve(board, req):
         "schema routing components movable deferredNets bodyGapMm keepouts limits seed iterations shortlist cellMm congestionWeight".split()
     )
     require(
-        fields <= req.keys() <= fields | {"functionalGroups", "portAccess"} and req["schema"] == INPUT,
+        fields <= req.keys() <= fields | {"functionalGroups", "portAccess", "siteBudget", "refineEmptySites"}
+        and req["schema"] == INPUT,
         "Expected explicit placement fields",
     )
     base = req["routing"]
@@ -77,6 +120,12 @@ def solve(board, req):
     require(
         1 <= len(ids) <= 32 and set(ids) <= components.keys(), "Select 1 to 32 authorized movable IDs"
     )
+    site_budget = bound(req["siteBudget"], len(ids), 50000) if "siteBudget" in req else 0
+    refine = req.get("refineEmptySites", {})
+    if "refineEmptySites" in req:
+        require(site_budget and isinstance(refine, dict) and refine and set(refine) <= set(ids),
+                "Name authorized movable components and a site budget for finer sampling")
+    grids = {}
     groups = defaultdict(list)
     pins = {}
     for p in board["copper"]:
@@ -181,6 +230,14 @@ def solve(board, req):
         pitch = number(params["pitch"], True)
         nx, ny = int((x1 - x0) / pitch + 1e-8) + 1, int((y1 - y0) / pitch + 1e-8) + 1
         require(nx * ny * len(params["angles"]) <= 25000, "Too many sites per part")
+        if k in refine:
+            divisor = bound(refine[k], 2, 4)
+            step = pitch / divisor
+            require(step > 0, "Invalid refined pitch")
+            sx = math.floor((x1 - x0) / step) + 1
+            sy = math.floor((y1 - y0) / step) + 1
+            require(sx * sy * len(params["angles"]) <= 25000, "Too many refined sites per part")
+            grids[k] = (x0, y0, step, sx, sy, params["angles"], divisor)
         orig = (*anchors[k], 0)
         require(x0 <= orig[0] <= x1 and y0 <= orig[1] <= y1, "Starting point outside allowed sites")
         baseline.append(orig)
@@ -236,17 +293,22 @@ def solve(board, req):
     safe_area = region.buffer(-rules["edgeClearance"])
     obstacles = [(shape(o), o["clearance"]) for o in rules["keepouts"]]
     # Prune impossible mobile sites against pinned anchors, including rotated pads.
-    for a, b, maximum in limits if proximity else []:
+    raw_counts = {k: len(sites[k]) for k in ids}
+    pin_reach = defaultdict(list)
+
+    def reachable(k, pose):
+        return all(math.dist(move(src, anchors[k], pose), dst) <= cap + 1e-8
+                   for src, dst, cap in pin_reach[k])
+
+    for a, b, maximum in limits if proximity or site_budget else []:
         for u, v in ((pins[a], pins[b]), (pins[b], pins[a])):
             owner = u["componentId"]
             if owner in mobile and v["componentId"] in fixed:
-                sites[owner] = tuple(
-                    t
-                    for t in sites[owner]
-                    if math.dist(move((u["x"], u["y"]), anchors[owner], t), (v["x"], v["y"]))
-                    <= maximum + 1e-8
-                )
-                require(sites[owner], "No permitted site within pin reach")
+                pin_reach[owner].append(((u["x"], u["y"]), (v["x"], v["y"]), maximum))
+    for owner in pin_reach:
+        sites[owner] = tuple(t for t in sites[owner] if reachable(owner, t))
+        if not site_budget:
+            require(sites[owner], "No permitted site within pin reach")
 
     @lru_cache(maxsize=8192)
     def pose(k, t):
@@ -295,28 +357,36 @@ def solve(board, req):
                     return False
         return True
 
+    nearby = (nearby_fixed(fixed, anchors, pose, max([gap, *gaps.values()])) if site_budget
+              else lambda body, pads: sorted(fixed))
+
     @lru_cache(maxsize=8192)
-    def viable(k, t):
+    def rejection(k, t):
         body, ps = pose(k, t)
-        if not safe_area.covers(body) or any(body.distance(g) <= gap for g in keep + hole_shapes):
-            return False
+        if not safe_area.covers(body):
+            return "body_edge"
+        if any(body.distance(g) <= gap for g in keep + hole_shapes):
+            return "body_keepout_or_hole"
         for p, c, r in ps:
             r += p.get("geometryTolerance", 0)
             if not safe_area.covers(c) or safe_area.boundary.distance(c) <= r:
-                return False
+                return "pad_edge"
             if any(c.distance(g) <= r + gap for g in keep):
-                return False
+                return "pad_keepout"
             if any(c.distance(g) <= r + s + 1e-8 for g, s in obstacles):
-                return False
+                return "copper_keepout"
             if any(
                 c.distance(g) <= r + max(rules["npthClearance"], rules["viaDrillToSmdClearance"])
                 for g in hole_shapes
             ):
-                return False
-        return all(separated(k, t, j, (*anchors[j], 0)) for j in sorted(fixed))
+                return "drill_spacing"
+        for j in nearby(body, ps):
+            if not separated(k, t, j, (*anchors[j], 0)):
+                return "fixed:" + j
+        return None
 
     def evaluate(state):
-        if any(not viable(k, t) for k, t in zip(ids, state)):
+        if any(rejection(k, t) is not None for k, t in zip(ids, state)):
             return None
         if any(
             not separated(ids[a], state[a], ids[b], state[b])
@@ -354,17 +424,69 @@ def solve(board, req):
     for p in pins.values():
         if p["net"] in base["widths"]:
             nets[p["net"]].append(p["id"])
+    screened = {}
+    if site_budget:
+        sites, screened = screen(ids, sites, anchors, site_budget, rejection)
+        for k in ids:
+            s = screened["parts"][k]
+            s["excludedByPinLimit"] = raw_counts[k] - s["allowed"]
+        if grids:
+            subdivide_empty(sites, screened, grids, anchors, reachable, rejection)
+        screened["assignments"] = 0
+
+    def no_seed(reason):
+        return dict(
+            schema="easyeda-board-placement-report/v1", sourceRevision=board["sourceRevision"],
+            pcbUuid=board["pcbUuid"], planningOnly=True, seed=req["seed"], status="INCOMPLETE",
+            reason=reason, siteReview=screened, feasiblePoses=0, acceptedSteps=0, illegalSteps=0,
+            baseline=None, seedRepacked=False, selected=None, trials=[], movedPads=[], plan=None,
+            deferredNets=deferred, scope="No candidate. Applies only to these bounds, models and checks.",
+        )
+
+    if site_budget and any(not sites[k] for k in ids):
+        complete = any(not sites[k] and screened["parts"][k]["complete"] for k in ids)
+        return no_seed("no_legal_site_in_domain" if complete else "site_budget_exhausted")
     current = evaluate(start)
     state = start
     seeded = current is None
-    if seeded:
+    if seeded and site_budget:
+        def locate(pin_id, chosen):
+            pad = pins[pin_id]
+            k = pad["componentId"]
+            p = (pad["x"], pad["y"])
+            return move(p, anchors[k], chosen[k]) if k in chosen else p
+
+        def rank(k, t):
+            chosen = {k: t}
+            return sum(weight * math.dist(locate(a, chosen), locate(b, chosen))
+                       for a, b, weight in proximity
+                       if k in (pins[a]["componentId"], pins[b]["componentId"]))
+
+        def compatible(k, t, picked):
+            if any(not separated(k, t, j, q) for j, q in picked.items()):
+                return False
+            chosen = dict(picked)
+            chosen[k] = t
+            return all(math.dist(locate(a, chosen), locate(b, chosen)) <= limit + 1e-8
+                       for a, b, limit in limits
+                       if all(pins[pin]["componentId"] in fixed or pins[pin]["componentId"] in chosen
+                              for pin in (a,b)))
+
+        state, spent = assign(ids, sites, rank, compatible, site_budget)
+        screened["assignments"] = spent
+        if state is None:
+            return no_seed("assignment_budget_exhausted" if spent >= site_budget
+                           else "no_compatible_screened_seed")
+        current = evaluate(state)
+        require(current is not None, "Screened seed failed exact review")
+    elif seeded:
         # Restore a legal seed for overlapping input footprints before annealing.
         for _ in range(10):
             chosen = {}
             for k in sorted(ids, key=lambda name: -bodies[name].area):
                 choices = rng.sample(sites[k], min(len(sites[k]), 256))
                 for trial in choices:
-                    if viable(k, trial) and all(separated(k, trial, j, q) for j, q in chosen.items()):
+                    if rejection(k, trial) is None and all(separated(k, trial, j, q) for j, q in chosen.items()):
                         chosen[k] = trial
                         break
                 else:
@@ -374,7 +496,8 @@ def solve(board, req):
                 current = evaluate(state)
                 if current is not None:
                     break
-        require(current is not None, "No legal seed found within the placement budget")
+        if current is None:
+            raise NoSeed("No legal seed found within the placement budget")
     initial = state
     good = {state: current}
     rejects = accepted = 0
@@ -405,6 +528,19 @@ def solve(board, req):
             state, current = proposal, value
     trials = []
     best = None
+    if incumbent:
+        reference = incumbent["plan"]["metrics"]
+        reference_pads = {p["id"]: p for p in incumbent["movedPads"]}
+        reference_local = incumbent["trials"][incumbent["selected"]].get("weightedPinDistance", 0)
+
+    def protected_distances(changes):
+        points = pins | changes
+        def position(i):
+            return points[i]["x"], points[i]["y"]
+        return [math.dist(position(g["anchor"]), position(m))
+                for g in functions if g["role"] in ("feedback", "decoupling", "filter")
+                for m in g["members"]]
+
     ordered = sorted((s for s in good if s != initial), key=lambda s: (good[s], s))
     sequence = [initial] + ordered[: min(2, count - 1)]
     # Reserve remaining trials for different escape geometries instead of
@@ -452,6 +588,15 @@ def solve(board, req):
         if r["status"] != "CANDIDATE":
             continue
         m = r["metrics"]
+        if incumbent:
+            # Extra route trials cannot buy shorter wires by worsening the
+            # declared local objective, budgets or sensitive placement loops.
+            reasons = guard_failures(reference, m, reference_local, local,
+                                     protected_distances(reference_pads), protected_distances(changed))
+            if reasons:
+                trials[-1]["guardRejected"] = True
+                trials[-1]["guardReasons"] = reasons
+                continue
         # Compare actual routed cost, then bends, residual margin and edit count.
         key = (
             m["nominalCost"] + local,
@@ -463,6 +608,14 @@ def solve(board, req):
         if best is None or key < best[0]:
             best = key, i, changed, r
     selected = best[1] if best else None
+    if best and site_budget:
+        # Independently check every fixed neighbour, not just spatial hits.
+        for k, t in zip(ids, sequence[selected]):
+            require(all(separated(k, t, j, (*anchors[j], 0)) for j in sorted(fixed)),
+                    "Selected pose failed exhaustive fixed-component check")
+        final = dict(board, copper=[best[2].get(p["id"], p) for p in board["copper"]])
+        require(replay(final, route, best[3]["connections"]) == best[3]["metrics"],
+                "Selected placement route replay mismatch")
     return dict(
         schema="easyeda-board-placement-report/v1",
         sourceRevision=board["sourceRevision"],
@@ -479,6 +632,7 @@ def solve(board, req):
         trials=trials,
         movedPads=[p for key, p in best[2].items() if p != pins[key]] if best else [],
         plan=best[3] if best else None,
+        **({"siteReview": screened} if site_budget else {}),
         deferredNets=deferred,
         **({"functionalGroups": functions, "portAccess": ports} if functions or ports else {}),
         scope="Offline composite candidate. Placement and dependent routes are inseparable. Fixed constraints and body envelopes are supplied, service space must be modeled. Deferred nets not routed.",

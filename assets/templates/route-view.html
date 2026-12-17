@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>$board · 布线复核</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f6;color:#112942;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+header,nav,footer,.summary{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header{padding:20px 26px;background:white;border-bottom:1px solid #d1dbe4;justify-content:space-between}
+h1{font-size:21px;margin:0;overflow-wrap:anywhere}h1 small{font-size:14px;font-weight:400;color:#57697e}
+.summary{color:#495e74}.summary b{color:#112942;font-size:22px;font-variant-numeric:tabular-nums}
+main{margin:20px;display:grid;grid-template-columns:minmax(0,1fr) 344px;gap:16px}
+section,aside,footer{background:white;border:1px solid #d1dbe4;border-radius:12px;overflow:hidden}
+nav{padding:12px 16px;gap:15px}label,input,button{cursor:pointer}input{accent-color:#156d73;vertical-align:middle}
+button{background:white;color:inherit;border:1px solid #cfdae4;border-radius:6px;padding:6px 12px;font:inherit}
+button:hover,button[aria-pressed="true"]{color:#055a6a;background:#dff2f2}
+#plot{display:block;width:100%;height:clamp(390px,57vh,1040px);background:#0d1827;touch-action:none;cursor:grab}
+#plot:active{cursor:grabbing}#plot g{fill:currentColor}#plane15{color:#175446}#plane16{color:#4c3563}
+#fixed1{color:#405776}#fixed2{color:#263e55}#terminal1,#terminal2{color:#d0dbe4}
+#track1{color:#ffa942}#track2{color:#36d5f4}#vias{color:#fff2b7}#holes{color:#09111e}
+#cuts{color:#fb91c2}#cuts g{fill:none;stroke:currentColor;stroke-width:.07;stroke-dasharray:.13 .09}
+#keepouts{color:#ff7770;opacity:.45}
+#plot .drill{fill:#09111e}#plot .muted{opacity:.13}#plot .hidden{display:none}
+aside{display:flex;flex-direction:column;max-height:calc(clamp(390px,57vh,1040px) + 126px)}
+.title{padding:14px 16px;font-size:16px;font-weight:bold}.columns,#nets button{display:grid;grid-template-columns:1.45fr 1fr .56fr .56fr;width:100%;text-align:right;align-items:center;gap:7px;padding:9px 15px}
+.columns{color:#536881;background:#eef4f8;font-size:13px}#nets{overflow-y:auto}
+#nets button{font-variant-numeric:tabular-nums;border:0;border-radius:0;border-bottom:1px solid #e3ebef}
+#nets b,.columns span:first-child{text-align:left;overflow-wrap:anywhere}
+.legend{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap;color:#4e647b}
+.mark{border-left:10px solid var(--color);padding-left:6px}
+p{margin:0}.hint{margin-left:auto;font-size:12px}footer{margin:0 20px;padding:15px 18px;gap:6px;align-items:flex-start;flex-direction:column;overflow-wrap:anywhere}
+footer strong{color:#126570}footer p{font-size:13px;color:#47627a}code{font-size:12px;color:#61758a}
+@media(max-width:940px){main{grid-template-columns:1fr}aside{max-height:400px}header,main,footer{margin:0}main{gap:12px}header{padding:14px}}
+</style>
+<header><h1>$board <small> / 候选布线复核</small></h1>
+<div class="summary"><span><b>$count</b> 选定网络</span><span><b>$length</b> mm</span>
+<span><b>$vias</b> 新过孔</span><span><b>$bends</b> 拐弯</span></div></header>
+<main><section>
+<nav>
+<button id="reset">全板</button>
+<label><input type="checkbox" checked data-toggle="fixed1 terminal1 track1">顶层</label>
+<label><input type="checkbox" checked data-toggle="fixed2 terminal2 track2">底层</label>
+<label><input type="checkbox" checked id="obstacles">原铜</label>
+$planes
+</nav>
+<svg id="plot" viewBox="$extents" role="img" aria-label="候选线、原有铜面和过孔位置" xmlns="http://www.w3.org/2000/svg">
+<g transform="scale(1 -1)" stroke-linejoin="round" stroke-linecap="round">
+<polygon fill="#15273d" stroke="#7c93ab" stroke-width=".11" points="$outline"/>
+$layers
+$marker
+</g>
+</svg>
+<div class="legend"><span class="mark" style="--color:#ffa942">L1 新线</span>
+<span class="mark" style="--color:#36b4de">$bottom 新线</span>
+<span class="mark" style="--color:#c49d40">新过孔</span>
+<span class="hint">点网络聚焦 · 滚轮缩放 · 拖动平移</span></div>
+</section><aside>
+<div class="title">逐网检查</div>
+<div class="columns"><span>网络</span><span>长度 mm</span><span>拐弯</span><span>过孔</span></div>
+<div id="nets">$rows</div>
+</aside></main>
+<footer><div class="summary"><strong>最小余量位置　$gap</strong>$focus</div>
+<p>$details</p><p>$caution</p>
+<p>仅复核所选网络的候选路径。图形按顶视方向叠加，长度按中心线统计。未执行原生 DRC、信号完整性分析或实物测试。</p>
+<code>PCB　$uuid　/　输入版本　$revision</code></footer>
+<script>
+const svg = document.getElementById('plot'), original = svg.getAttribute('viewBox');
+const toggles = [...document.querySelectorAll('[data-toggle]')];
+const base = document.getElementById('obstacles');
+function drawLayers() {
+  for (const checkbox of toggles) for (const id of checkbox.dataset.toggle.split(' ')) {
+    const hide = !checkbox.checked || (id.startsWith('fixed') && !base.checked);
+    document.getElementById(id).classList.toggle('hidden', hide);
+  }
+}
+for (const checkbox of [...toggles, base]) checkbox.onchange = drawLayers;
+drawLayers();
+const buttons = [...document.querySelectorAll('#nets button')];
+const gap = document.getElementById('focusGap'), witness = document.getElementById('witness');
+function select(btn) {
+  svg.setAttribute('viewBox', btn ? btn.dataset.box : original);
+  if (witness) witness.style.display = btn === gap ? '' : 'none';
+  const active = new Set(btn ? [btn.dataset.key, btn.dataset.peer] : []);
+  if (gap) gap.setAttribute('aria-pressed', String(btn === gap));
+  for (const b of buttons) b.setAttribute('aria-pressed', String(active.has(b.dataset.key)));
+  for (const g of svg.querySelectorAll('[data-route]'))
+    g.classList.toggle('muted', Boolean(btn && !active.has(g.dataset.route)));
+}
+document.getElementById('reset').onclick = () => select(null);
+if (gap) gap.onclick = () => {
+  for (const c of toggles) c.checked = !c.dataset.toggle.startsWith('plane') && c.dataset.toggle !== 'cuts';
+  base.checked = true;
+  drawLayers();
+  select(gap);
+};
+for (const b of buttons) b.onclick = () =>
+  select(b.getAttribute('aria-pressed') === 'true' && gap?.getAttribute('aria-pressed') !== 'true' ? null : b);
+function point(e) {
+  return new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+}
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = point(e), v = svg.viewBox.baseVal, k = e.deltaY < 0 ? 0.82 : 1/0.82;
+  if (v.width*k < 0.45 || v.width*k > 20000) return;
+  svg.setAttribute('viewBox', [p.x+(v.x-p.x)*k,p.y+(v.y-p.y)*k,v.width*k,v.height*k].join(' '));
+}, {passive:false});
+let start = null;
+svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); start = point(e); };
+svg.onpointermove = e => {
+  if (start && svg.hasPointerCapture(e.pointerId)) {
+    const p = point(e), v = svg.viewBox.baseVal;
+    v.x += start.x-p.x; v.y += start.y-p.y;
+  }
+};
+svg.onlostpointercapture = () => { start = null; };
+</script>
+</html>

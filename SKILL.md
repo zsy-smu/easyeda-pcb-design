@@ -27,6 +27,9 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 | 官方 CLI、会话选择、后台打开、读写、原生检查与导出 | [官方 CLI 操作手册](references/official-cli.md)，使用 `scripts/lceda_cli.py` 绑定会话和目标文档 |
 | 收到完整PCB任务后自主分阶段执行 | [执行手册](references/execution-playbook.md)，每步有实际结果与复验范围 |
 | 新板或整板布线需要规划引脚出口、参考层、关键网优先级与堵点处理 | [整板布线规划与堵点处理](references/whole-board-routing.md)，先确认共享通道，再按约束分批布线 |
+| 差分多站点、总线等长、BGA 扇出、去耦拥塞 | [关键网布局与走线](references/specialist-checks.md#布局与路由)，先保留引脚出口和通道，再试普通网，保存后分网复量 |
+| 原理图短路、使能与反馈，实铜压降和过孔分流 | [引脚与电源检查](references/specialist-checks.md#原理图与电源)，按手册与实际工况输入，复算网格误差 |
+| 装配干涉、盘中孔、阻焊桥、底面方向、替代料 | [三维与工艺检查](references/specialist-checks.md#机械制造与装配)，按最终导出及厂商约定检查，缺资料列待核 |
 | 普通网抢通道、需比较让位、量化布局或核对改版范围 | [联合试布与定量验收](references/competitive-workflows.md)，含两层联合布线、回读、功率和 CAM 差分 |
 | 收敛需求、功率预算、引脚分配、机械约束、选择层数和交付范围 | [项目工作流](references/project-workflow.md)；器件依据见 [功能审查](references/electrical.md) |
 | 原理图绘制、整理、改名或移动已连线模块 | [原理图与连接保持](references/schematic.md) |
@@ -74,8 +77,11 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 | 从受支持的双层工程归档提取焊盘、线、孔和板框 | `scripts/export_epro_geometry.py PROJECT.epro --pcb UUID --out GEOMETRY.json` | [EPRO 几何适配](references/epro-geometry-adapter.md)，可附显式规则直接生成路由输入；遇到未支持的几何停止 |
 | 一对实际焊盘间的固定线宽双层避障候选 | `scripts/plan_local_route.py INPUT.json --out CANDIDATE.json` | [路由合同](references/local-routing.md)，有宽度避障、真实via、预算与未布通原因；不降宽、不删线、不写EDA，不代替关键回路规划 |
 | 验证公开样板、处理拥堵出口、同网分支、功能组距离和插接空间 | [自适应试布与样板实测](references/adaptive.md)，公开样板用 `scripts/benchmark_board_corpus.py KEY BOARD.brd --out NEW.json`。实际板在普通网试布请求中显式设 `adaptive: true`，对照原策略后选候选，失败不得交付残缺连线 |
-| 隐去原走线后按整板网表试布普通信号，或受相邻参考面约束的四层外层试布 | `scripts/plan_board_routes.py GEOMETRY.json REQUEST.json --out REPORT.json` | [整板试验](references/board-lab.md)，逐网声明范围，端点树和扣孔后铜连通均须复查 |
-| 未布线双层板的多器件布局，比较真实试布结果 | `scripts/anneal_board_placement.py GEOMETRY.json PLACEMENT.json --out REPORT.json` | [布局候选](references/board-lab.md#多器件布局)，先锁定接口和关键器件，再联合检查位姿与相应走线 |
+| 试布普通信号、指定优先网络、检查四层外层候选 | `scripts/plan_board_routes.py GEOMETRY.json REQUEST.json --out REPORT.json` | [整板试验](references/board-lab.md)，四层默认单面。逐网允许换层前先核实相邻参考面、反焊盘和回流。完成后复查扣孔连通与重铺后的铜 |
+| 相邻引脚互堵、过孔无出口、网格超限 | `scripts/recover_board_routes.py GEOMETRY.json RETRY.json --out REPORT.json` | [受控重试](references/board-lab.md#受控重试)。保留原方案优先，先看失败脚和参考面，再在总次数内调整出线方向、网格起点或待布顺序。不得自动放宽规则 |
+| 定位焊盘出线受阻的方向和对象 | `scripts/review_pad_escape.py GEOMETRY.json PROBE.json --out REPORT.json` | [焊盘出口](references/board-lab.md#焊盘出口)。先分清固定铜、孔、禁区、板边和参考面限制，再决定是否在副本重铺或重新布局 |
+| 检查候选走线和最小余量 | `scripts/render_board_routes.py GEOMETRY.json REQUEST.json REPORT.json --out REVIEW.html` | [逐网复核](references/board-lab.md#逐网复核)。使用配套的原输入，复算后按层检查，标出需实板验证的换层和窄间距 |
+| 未布线双层板的多器件布局，比较真实试布结果 | `scripts/anneal_board_placement.py GEOMETRY.json PLACEMENT.json --out REPORT.json` | [布局候选](references/board-lab.md#多器件布局)，锁定接口和关键器件，先筛合法位置。步距可细化时显式指定 `refineEmptySites`。有可用解时用 `preserveBaseline` 对照实走线长、孔数、拐弯、余量及敏感引脚距离 |
 | 按实物引脚检查电源去回路径、显式窄线、敏感网间距 | `scripts/review_power_geometry.py GEOMETRY.json POWER.json --out REPORT.json` | [电源路径](references/board-lab.md#电源去回路径)，无依据的限值保留 null，禁止推断额定电流 |
 | 对照公开的双层实板，遮掉走线或指定器件位置 | `scripts/benchmark_sensor_boards.py BOARD.brd --out REPORT.json` | [可复现实验](references/board-lab.md#公开板复现)，只接受指定来源的两块板 |
 | 双层普通信号换序仍堵、需要两条线共同让位 | `scripts/plan_negotiated_routes.py GEOMETRY.json REQUEST.json --out REPORT.json` | [共享通道试布](references/negotiated-routing.md)，仅完整候选，核对过孔数、最小余量与阻塞原因 |

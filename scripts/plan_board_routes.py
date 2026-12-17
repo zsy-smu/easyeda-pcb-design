@@ -12,11 +12,17 @@ from check_copper_connectivity import geometry_dependency, number
 from check_layout import load_document, write_report
 from export_epro_geometry import SCHEMA as GEOMETRY
 from plan_route_group import reserve, try_connection
-from adaptive_search import History, junctions, physical_starts, shoves, bonded_pads
+from adaptive_search import History, junctions, physical_starts, shoves, bonded_pads, contact_review
 from plan_negotiated_routes import INPUT, bound, require, validate, verify_paths
+from reference_transitions import Transitions, inset
+from paired_search import phase_offset
 
 REQUEST = "easyeda-board-routing-input/v1"
 FOUR = "easyeda-four-layer-outer-geometry/v1"
+
+
+class Masks(dict):
+    transitions = None
 
 
 def execute(run, description):
@@ -45,21 +51,21 @@ def domains(board, req, rules):
     """Only the adjacent named material may support each selected outer trace."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
-    from shapely import prepare
 
     if board["copperLayers"] == [1, 2]:
         require(
             "reference" not in req and "innerPlanes" not in board and board["schema"] == GEOMETRY,
             "Two-layer input cannot contain reference planes",
         )
-        return {}
+        return Masks()
     require(
         board["schema"] == FOUR and board["copperLayers"] == [1, 15, 16, 2], "Unsupported physical stack"
     )
-    require(not rules["allowVias"], "Four-layer mode cannot drill through existing planes")
     ref = req["reference"]
+    opt_in = "transitions" in ref
+    require(opt_in == rules["allowVias"], "Four-layer vias require explicit reference transitions")
     require(
-        set(ref) == {"net", "marginMm"} and ref["net"] in req["protectedNets"],
+        set(ref) - {"transitions"} == {"net", "marginMm"} and ref["net"] in req["protectedNets"],
         "Protected reference required",
     )
     margin = number(ref["marginMm"])
@@ -77,14 +83,15 @@ def domains(board, req, rules):
         for region in p["polygons"]:
             require(region["kind"] == "polygon", "Expected effective plane polygons")
             polys.append(shape(region))
-        masks[face] = unary_union(polys).difference(holes) if p["net"] == ref["net"] else Polygon()
-    result = {}
+        masks[face] = unary_union(polys).difference(holes)
+    result = Masks()
+    if opt_in:
+        result.transitions = Transitions(board, req, rules, masks.copy())
+    for face, p in zip((1, 2), planes):
+        if p["net"] != ref["net"]:
+            masks[face] = Polygon()
     for width in set(req["widths"].values()):
-        # Inward offset with conservative chord allowance around voids.
-        distance = (width / 2 + margin) / math.cos(math.pi / 128) + 1e-7
-        result[width] = {face: g.buffer(-distance, quad_segs=32) for face, g in masks.items()}
-        for region in result[width].values():
-            prepare(region)
+        result[width] = {face: inset(g, width / 2 + margin) for face, g in masks.items()}
     return result
 
 
@@ -112,6 +119,18 @@ def tree(items):
     return edges
 
 
+def validate_search(layers, req):
+    if "gridPhase" in req:
+        phase_offset(req["gridPhase"])
+    if "twoLayerStrategy" in req:
+        strategy = req["twoLayerStrategy"]
+        require(layers == [1, 2] and req.get("adaptive") and strategy in ("pin-first", "pin-pair"),
+                "Select pin-first or pin-pair on an adaptive two-layer job")
+        require(strategy != "pin-pair" or
+                (req["maxViasPerConnection"] == 2 and "viaProbeCost" in req),
+                "pin-pair requires two permitted vias and an explicit viaProbeCost")
+
+
 def inventory(board, req):
     geometry_dependency()
     fields = set(
@@ -126,25 +145,39 @@ def inventory(board, req):
             "viaProbeCost",
             "reference",
             "polishAttempts",
+            "alignAttempts",
             "adaptive",
             "fixedPadContacts",
+            "firstNets",
+            "localGrid",
+            "twoLayerStrategy",
+            "gridPhase",
         }
         and type(req.get("adaptive", False)) is bool
+        and type(req.get("localGrid", False)) is bool
         and req["schema"] == REQUEST,
         "Missing or unsupported board-routing fields",
     )
     bound(req["maxPasses"], 1, 12)
     bound(req.get("polishAttempts", 0), 0, 96)
+    bound(req.get("alignAttempts", 0), 0, 16)
+    require(not req.get("alignAttempts") or req["maxViasPerConnection"],
+            "Alignment requires explicit via permission")
     layers = board["copperLayers"]
     require(
         layers in ([1, 2], [1, 15, 16, 2]) and all(type(l) is int for l in layers),
         "Explicit stack required",
     )
     require(not board.get("keepouts"), "Keepouts must be in rules")
+    validate_search(layers, req)
     bynet = defaultdict(list)
     holes = {h["id"]: h for h in board["holes"]}
     widths = req["widths"]
     require(isinstance(widths, dict) and 1 <= len(widths) <= 128, "Declare 1 to 128 ordinary nets")
+    first = req.get("firstNets", [])
+    require(isinstance(first, list) and all(isinstance(n, str) for n in first)
+            and len(first) == len(set(first)) and set(first) <= widths.keys(),
+            "firstNets must name unique routed nets")
     owners = {o["id"]: o for o in board["copper"] if o["kind"] == "pad"}
     for o in board["copper"]:
         shape(o)
@@ -196,7 +229,8 @@ def inventory(board, req):
         k: v
         for k, v in req.items()
         if k
-        not in ("widths", "reference", "maxPasses", "polishAttempts", "adaptive", "fixedPadContacts")
+        not in ("widths", "reference", "maxPasses", "polishAttempts", "alignAttempts", "adaptive",
+                "fixedPadContacts", "firstNets", "localGrid", "twoLayerStrategy", "gridPhase")
     }
     if bonded:
         r["protectedNets"] = req["protectedNets"] + sorted(set(widths) - set(jobs))
@@ -322,7 +356,11 @@ def replay(board, req, connections):
         starts=physical_starts(index, req.get("adaptive", False)),
     )
     if masks:
+        if masks.transitions:
+            metrics["planeReview"] = masks.transitions.audit(board, routes, masks)
         for n, group in groups.items():
+            if masks.transitions and n in masks.transitions.allowed:
+                continue
             faces = set()
             for j in group:
                 row = index[j["id"]]
@@ -340,9 +378,14 @@ def replay(board, req, connections):
     return metrics
 
 
-def solve(board, req):
+def solve(board, req, *, prefer=()):
     outer, jobs, rules, masks = inventory(board, req)
+    strategy = req.get("twoLayerStrategy")
+    preferred = frozenset(prefer)
+    require(preferred <= jobs.keys(), "Recovery preference must be ordinary routing work")
     order, pressure = rank_nets(board, jobs, rules)
+    first = {n: i for i, n in enumerate(req.get("firstNets", []))}
+    policy = masks.transitions
     attempts = []
     passes = []
     expanded = 0
@@ -364,6 +407,8 @@ def solve(board, req):
             status="CANDIDATE" if flat else ("INCOMPLETE" if limited else "BLOCKED"),
             planningOnly=True,
             copperLayers=board["copperLayers"],
+            **({"twoLayerStrategy": strategy} if strategy else {}),
+            **({"gridPhase": req["gridPhase"]} if "gridPhase" in req else {}),
             requestedNets=len(req["widths"]),
             **(
                 {
@@ -388,18 +433,50 @@ def solve(board, req):
             scope="Explicit ordinary trees only. No original copper removed. Reference masks do not prove plane connectivity. Offline, no DRC or PI approval.",
         )
 
-    def attempt(current, j, rev, price, face, *, polish=False):
+    def attempt(current, j, rev, price, face, *, polish=False, quota=None, method="nominal"):
         nonlocal expanded, limited
         budget = min(rules["maxExpanded"], req["maxExpandedTotal"] - expanded)
+        if quota is not None:
+            budget = min(budget, quota)
         if budget <= 0 or len(attempts) >= req["maxAttempts"]:
             limited = True
             return None
         regions = masks.get(j["width"])
+        via_options = {}
+        legal = None
+        if policy:
+            regions, legal = policy.window(current, j["net"], j["width"], regions)
+            if legal:
+                via_options = dict(via_window=legal)
         if regions and face is not None:
             from shapely.geometry import Polygon
 
             regions = dict(regions)
             regions[3 - face] = Polygon()
+        guide = history.guide(j["net"], turn) if history and not polish else None
+        if strategy and guide is not None:
+            # Begin on the less flexible face. A temporary tree tap has
+            # exactly one face. Reverse passes still explore the other end.
+            def face_count(key):
+                pad = pads.get(j[key])
+                return len(pad["layers"]) if pad else 1
+
+            if face_count("fromPadId") > face_count("toPadId"):
+                rev = not rev
+            if strategy == "pin-pair" and price < rules["viaCost"]:
+                guide.paired = True
+                guide.weight = 1.65
+                method = "two-layer-probe"
+        if method == "paired-retry":
+            guide.paired = True
+            guide.weight = 1.8
+        elif method == "transition-retry":
+            guide.weight = 1.55
+        local = {}
+        if req.get("localGrid"):
+            via_options["local_grid"] = local
+        if "gridPhase" in req:
+            via_options["grid_phase"] = req["gridPhase"]
         row = try_connection(
             current,
             dict(
@@ -407,6 +484,7 @@ def solve(board, req):
                 maxExpanded=budget,
                 viaCost=price,
                 allowVias=rules["allowVias"]
+                and (not policy or j["net"] in policy.allowed)
                 and (
                     not polish or any(len(pads[j[k]]["layers"]) == 2 for k in ("fromPadId", "toPadId"))
                 ),
@@ -414,11 +492,15 @@ def solve(board, req):
             j,
             rev,
             trace_regions=regions,
-            **({"guidance": history.guide(j["net"], turn)} if history and not polish else {}),
+            **via_options,
+            **({"guidance": guide} if guide is not None else {}),
         )
         expanded += row["expanded"]
         reason = "via_cap" if len(row["vias"]) > req["maxViasPerConnection"] else row["reason"]
-        limited |= reason == "budget_exhausted"
+        if not reason and policy and not policy.clear_landings(row):
+            reason = "reentered_own_antipad"
+        limited |= reason == "budget_exhausted" and method != "reverse-exit"
+        limited |= bool(local and reason and method != "reverse-exit")
         blockers = [h["id"] for h in row.get("directCorridorObstacles", [])]
         attempts.append(
             dict(
@@ -429,11 +511,26 @@ def solve(board, req):
                 reverse=rev,
                 expanded=row["expanded"],
                 viaSearchCost=price,
+                **({"viaSiteChecks": legal.checks} if legal is not None else {}),
+                **({"localGrid": local} if local else {}),
+                **({"method": method, "quota": budget, "heuristicWeight": guide.weight}
+                   if quota is not None or (strategy and guide is not None) else {}),
                 polish=polish,
                 reason=reason,
                 blockers=blockers,
             )
         )
+        # Exhausting a small probe says nothing about reachability. Only label
+        # an exit if the reachable component was exhausted with no valid drill.
+        if (legal is not None and not local and reason == "no_path_at_fixed_width_and_grid"
+                and "passed" not in legal.checks):
+            exit_id = j["toPadId" if rev else "fromPadId"]
+            terminal = pads[exit_id]
+            attempts[-1].update(
+                exitPadId=exit_id,
+                exitPad=dict(ref=terminal.get("ref"), pin=terminal.get("pin"),
+                             xyMm=[terminal["x"], terminal["y"]], layers=terminal["layers"][:]),
+            )
         return row if not reason and row["status"] == "CANDIDATE" else None
 
     def reduce_vias(done):
@@ -515,6 +612,7 @@ def solve(board, req):
             r
             for r in held
             if r["net"] != job["net"]
+            and r["net"] not in first
             and r["id"] in victims
             and r["id"] not in parents
             and "junction" not in r
@@ -535,7 +633,7 @@ def solve(board, req):
                 gaps[restore["net"]], gaps[job["net"]]
             )
             new = None
-            for candidate in shoves(old, rules["grid"], separation):
+            for candidate in (() if masks else shoves(old, rules["grid"], separation)):
                 if len(attempts) >= req["maxAttempts"]:
                     break
                 try:
@@ -588,6 +686,12 @@ def solve(board, req):
             schedule.sort(key=lambda j: (-len(jobs[j["net"]]), priority(j)[1], j["id"]))
         elif interleave:
             schedule.sort(key=priority)
+        if preferred and turn == 0:
+            # A recovery hint changes initial scheduling only. Never give it
+            # the displacement protection of an explicit firstNets entry.
+            schedule.sort(key=lambda j: j["net"] not in preferred)
+        if first:
+            schedule.sort(key=lambda j: first.get(j["net"], len(first)))
         for job in schedule:
             net = job["net"]
             if net in failed:
@@ -596,7 +700,7 @@ def solve(board, req):
                 limited = True
                 break
             face = None
-            if masks:
+            if masks and not (policy and net in policy.allowed):
                 common = set.intersection(
                     *(
                         set(p["layers"])
@@ -648,17 +752,48 @@ def solve(board, req):
                     if row:
                         row.update(fromPadId=opt["fromPadId"], junction=t)
                         break
-            for price in [] if row else prices:
-                row = attempt(current, job, bool(turn % 2), price, face)
-                if row:
-                    break
+            # Split one expansion allowance. A long same-face detour can consume
+            # all of it before a legal pair of transitions is explored. The
+            # second ranking changes no dimensions or replay / scoring rules.
+            remaining = min(rules["maxExpanded"], req["maxExpandedTotal"] - expanded)
+            retry = (not row and history and policy and net in policy.allowed
+                     and "viaProbeCost" not in req and turn % 2 == 0
+                     and len(attempts) + 2 <= req["maxAttempts"] and remaining >= 3)
+            if retry:
+                # Keep the old single-front retry for tiny jobs, other drill
+                # allowances and moving between unlike terminal faces.
+                paired = (remaining >= 1536 and policy.cap == 2
+                          and pads[job["fromPadId"]]["layers"] == pads[job["toPadId"]]["layers"])
+                quota = remaining // 3 if paired else remaining * 2 // 3
+                retry_quota = remaining - quota
+                trapped = False
+                # A tiny isolated target pocket can otherwise consume a full
+                # board search from the opposite end. Debit this probe against
+                # the nominal allocation. Never give up on a probe timeout.
+                if remaining >= 1536 and len(attempts) + 3 <= req["maxAttempts"]:
+                    row = attempt(current, job, True, prices[0], face,
+                                  quota=min(64, remaining // 32), method="reverse-exit")
+                    quota -= attempts[-1]["expanded"]
+                    trapped = "exitPadId" in attempts[-1]
+                if not row and not trapped:
+                    row = attempt(current, job, False, prices[0], face, quota=quota)
+                if not row and not trapped and attempts[-1]["reason"] == "budget_exhausted":
+                    probe = min(prices[0], max(5 * rules["grid"], policy.radius))
+                    row = attempt(current, job, False, probe, face,
+                                  quota=retry_quota, method="paired-retry" if paired else "transition-retry")
+            else:
+                for price in [] if row else prices:
+                    row = attempt(current, job, bool(turn % 2), price, face)
+                    if row:
+                        break
             if not row:
                 for alt in alternatives(active[net], job, pads):
                     row = attempt(current, alt, bool(turn % 2), prices[-1], face)
                     if row:
                         active[net][active[net].index(job)] = alt
                         break
-            if not row and history and not masks:
+            if not row and history and (not masks or
+                                        (len(jobs[net]) == 1 and all(len(g) == 1 for g in jobs.values()))):
                 held = [r for group in list(frozen.values()) + list(pending.values()) for r in group]
                 row, revised = displace(job, held, prices[-1], turn, attempts[checkpoint:])
                 if row:
@@ -698,6 +833,11 @@ def solve(board, req):
         )
         if not missing:
             reduce_vias(done)
+            if req.get("alignAttempts"):
+                from align_candidate_vias import align
+                cap = min(req["alignAttempts"], req["maxAttempts"] - len(attempts))
+                align(done, rules["grid"], attempts, cap, improvements,
+                      lambda rows: replay(board, req, rows))
             return report(done)
         if len(attempts) >= req["maxAttempts"] or expanded >= req["maxExpandedTotal"]:
             break
@@ -716,7 +856,12 @@ def solve(board, req):
         frozen = {n: rows for n, rows in done.items() if n not in blockers}
         passes[-1]["withdrawn"] = sorted(blockers)
         order = sorted(order, key=lambda n: (n not in missing, -repairs[n], -pressure[n], n))
-    return report()
+    result = report()
+    if history and not masks:
+        hints = contact_review(board, req, result["unresolved"])
+        if hints:
+            result["possiblePadContacts"] = hints
+    return result
 
 
 if __name__ == "__main__":

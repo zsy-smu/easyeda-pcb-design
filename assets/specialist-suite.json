@@ -1,0 +1,29 @@
+{
+  "schema": "easyeda-specialist-suite/v1",
+  "cases": {
+    "ads1015": {
+      "kind": "corpus",
+      "case": "ads1015",
+      "board": "ads1015.brd",
+      "max": {
+        "lengthMm": 81.639,
+        "bends": 33,
+        "vias": 4
+      }
+    },
+    "stm32": {
+      "kind": "corpus",
+      "case": "stm32",
+      "board": "stm32.brd",
+      "max": {
+        "lengthMm": 63.116,
+        "bends": 16,
+        "vias": 1
+      }
+    }
+  },
+  "sha256": {
+    "ads1015.brd": "d635801d947229adf46931b9e150b0b8ab61cd0cb9f27adbad825bba34061add",
+    "stm32.brd": "9357dc1dddde01fd5e93a1eebd5ae37742d1e55f0dd7190d0b39456d39b1df5b"
+  }
+}

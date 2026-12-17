@@ -70,7 +70,8 @@ def validate_group(board, request, *, limit=32):
     return jobs, rules
 
 
-def try_connection(board, rules, job, reverse=False, *, trace_regions=None, guidance=None):
+def try_connection(board, rules, job, reverse=False, *, trace_regions=None, guidance=None,
+                   via_window=None, local_grid=None, grid_phase=None):
     clearances = rules["clearanceByNet"]
     net = job["net"]
     ends = {key: job[key] for key in ROUTE_FIELDS}
@@ -78,7 +79,14 @@ def try_connection(board, rules, job, reverse=False, *, trace_regions=None, guid
         ends["fromPadId"], ends["toPadId"] = ends["toPadId"], ends["fromPadId"]
     spec = route_input(board, dict(rules, **ends, schema="easyeda-local-route-input/v1",
                                   clearanceByNet={k: max(v, clearances[net]) for k, v in clearances.items()}))
-    if guidance is not None:
+    if grid_phase is not None:
+        spec["gridPhase"] = grid_phase
+    if local_grid is not None:
+        candidate = plan(spec, trace_regions=trace_regions, guidance=guidance, via_window=via_window,
+                         local_grid=local_grid)
+    elif via_window is not None:
+        candidate = plan(spec, trace_regions=trace_regions, guidance=guidance, via_window=via_window)
+    elif guidance is not None:
         candidate = plan(spec, trace_regions=trace_regions, guidance=guidance)
     else:
         candidate = plan(spec) if trace_regions is None else plan(spec, trace_regions=trace_regions)

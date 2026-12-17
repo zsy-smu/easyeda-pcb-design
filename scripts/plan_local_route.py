@@ -131,30 +131,40 @@ def core(obj):
 
 
 def distance_index(items):
-    """Filter by expanded boxes, then measure on the original cores, without arc chords."""
-    from shapely.geometry import box
+    """Use obstacle-specific boxes for collision queries. Ranking uses all cores."""
+    import numpy as np
+    import shapely
     from shapely.strtree import STRtree
     if not items:
         return lambda center, radius, rank=False: math.inf
-    shapes, offsets = zip(*items)
-    tree = STRtree(shapes)
-    maximum = max(offsets)
+    shapes, offsets = map(np.asarray, zip(*items))
+    coords = shapely.bounds(shapes)
+    if (not np.isfinite(coords).all() or not np.isfinite(offsets).all()
+            or np.any(offsets < 0)):
+        raise Unsupported('Invalid obstacle geometry or clearance offset')
+    # One large mounting pad should not expand every query on the board.
+    # Each candidate still uses the exact core distance and original radius.
+    boxes = shapely.box(coords[:, 0] - offsets, coords[:, 1] - offsets,
+                        coords[:, 2] + offsets, coords[:, 3] + offsets)
+    tree = STRtree(boxes)
 
     def margin(center, radius, rank=False):
         if rank:
-            indices = range(len(items))
-        else:
-            reach = maximum + radius + 1e-8
-            x1, y1, x2, y2 = center.bounds
-            indices = tree.query(box(x1-reach, y1-reach, x2+reach, y2+reach))
-        return min((center.distance(shapes[i]) - offsets[i] - radius - 1e-8
-                    for i in indices), default=math.inf)
+            return float(np.min(shapely.distance(center, shapes) - offsets - radius - 1e-8))
+        reach = radius + 2e-8
+        x1, y1, x2, y2 = center.bounds
+        indices = tree.query(shapely.box(x1-reach, y1-reach, x2+reach, y2+reach))
+        if not len(indices):
+            return math.inf
+        if len(indices) <= 2:
+            return min(center.distance(shapes[i]) - float(offsets[i]) - radius - 1e-8 for i in indices)
+        return float(np.min(shapely.distance(center, shapes[indices]) - offsets[indices] - radius - 1e-8))
     return margin
 
 
 def exit_estimate(n, exits, grid, via_cost):
     """Optimistic cost to a legal terminal exit, including its exact final stub."""
-    x, y, layer = n
+    x, y, layer = n[:3]
     best = math.inf
     for i, j, face, tail in exits:
         a, b = abs(i-x), abs(j-y)
@@ -166,7 +176,7 @@ def exit_estimate(n, exits, grid, via_cost):
     return best
 
 
-def plan(spec, *, trace_regions=None, guidance=None):
+def plan(spec, *, trace_regions=None, guidance=None, via_window=None, local_grid=None):
     geometry_dependency()
     from shapely.geometry import Point, LineString
     if spec.get('schema') != 'easyeda-local-route-input/v1' or spec.get('unit') != 'mm':
@@ -270,17 +280,39 @@ def plan(spec, *, trace_regions=None, guidance=None):
         return segment_margin(a, b, layer) >= 0
 
     def safe_via(pt):
-        if trace_regions is not None:
-            return False
         center = Point(pt)
-        return (board.covers(center) and center.distance(edge_line) >= via_d / 2 + edge
-                and drill_gap(center, via_h / 2) >= 0
-                and all(clearance_at[l](center, via_d / 2) >= 0 for l in (1, 2)))
+        if trace_regions is not None and (via_window is None or not via_window(center)):
+            return False
+        if not board.covers(center) or center.distance(edge_line) < via_d / 2 + edge:
+            reason = 'boardEdge'
+        elif drill_gap(center, via_h / 2) < 0:
+            reason = 'drillSpacing'
+        elif any(clearance_at[l](center, via_d / 2) < 0 for l in (1, 2)):
+            reason = 'outerClearance'
+        else:
+            reason = 'passed'
+        return via_window.record(reason, center) if via_window is not None else reason == 'passed'
 
     left, bottom, right, top = board.bounds
+    if 'gridPhase' in spec:
+        from paired_search import phase_offset
+        dx, dy = phase_offset(spec['gridPhase'])
+        left += dx * grid
+        bottom += dy * grid
+        if left > right or bottom > top:
+            raise Unsupported('Shifted grid misses the board')
     nx, ny = math.floor((right - left) / grid), math.floor((top - bottom) / grid)
-    if (nx + 1) * (ny + 1) * 2 > spec.get('maxGridNodes', 2000000):
-        raise Unsupported('Grid exceeds explicit/default 2M node cap; refine region or grid')
+    offset_x = offset_y = 0
+    cap = spec.get('maxGridNodes', 2000000)
+    if (nx + 1) * (ny + 1) * 2 > cap:
+        if local_grid is None:
+            raise Unsupported('Grid exceeds explicit/default 2M node cap; refine region or grid')
+        from paired_search import local_window
+        (offset_x, xmax), (offset_y, ymax) = local_window(
+            (left, bottom, right, top), start, goal, grid, cap)
+        nx, ny = xmax - offset_x, ymax - offset_y
+        local_grid.update(xIndices=[offset_x, xmax], yIndices=[offset_y, ymax],
+                          nodes=(nx+1)*(ny+1)*2, limit=cap)
 
     if prefer_simple:
         # One bounded direct trial per connection. Test both elbow orders on
@@ -299,10 +331,11 @@ def plan(spec, *, trace_regions=None, guidance=None):
             return result(spec, 'CANDIDATE', [track], [], 1, None, 'simple45')
 
     def xy(n):
-        return (left + n[0] * grid, bottom + n[1] * grid)
+        return (left + (n[0] + offset_x) * grid, bottom + (n[1] + offset_y) * grid)
 
     def near(pt, layers):
-        ix, iy = round((pt[0] - left) / grid), round((pt[1] - bottom) / grid)
+        ix = round((pt[0] - left) / grid) - offset_x
+        iy = round((pt[1] - bottom) / grid) - offset_y
         return [(i, j, l) for l in layers for i in range(max(0, ix - 1), min(nx, ix + 1) + 1)
                 for j in range(max(0, iy - 1), min(ny, iy + 1) + 1)]
 
@@ -318,7 +351,8 @@ def plan(spec, *, trace_regions=None, guidance=None):
             reach = min(10, math.ceil(max(pad['width'], pad['height']) / (2*grid))+3)
             for i in range(2, reach+1):
                 for dx,dy in [(1,0),(-1,0),(0,1),(0,-1)]:
-                    n0=(round((point[0]-left)/grid)+i*dx,round((point[1]-bottom)/grid)+i*dy)
+                    n0=(round((point[0]-left)/grid)+i*dx-offset_x,
+                        round((point[1]-bottom)/grid)+i*dy-offset_y)
                     if not 0<=n0[0]<=nx or not 0<=n0[1]<=ny: continue
                     for layer in pad['layers']:
                         n=(*n0,layer)
@@ -330,59 +364,108 @@ def plan(spec, *, trace_regions=None, guidance=None):
                                 break
     if not starts or not ends:
         return result(spec, 'BLOCKED', [], [], 0, 'terminal_exit_blocked')
-    count = itertools.count()
-    heap, costs, parent = [], {}, {}
-    exits = [(*q, math.dist(xy(q), goal)) for q in sorted(ends)
-             if allow_vias or q[2] in terminals[0]['layers']]
-    if not exits:
-        return result(spec, 'BLOCKED', [], [], 0, 'no_shared_layer')
+    use_pair = (allow_vias and getattr(guidance, "paired", False)
+                and (trace_regions is None or
+                     (via_window is not None and via_window.cap == 2
+                      and len(terminals[0]['layers']) == 1
+                      and terminals[0]['layers'] == terminals[1]['layers'])))
+    if use_pair:
+        from paired_search import search
+        path, expanded, reason = search(
+            starts, ends, start, goal, xy, nx, ny, grid, via_cost, budget,
+            safe_segment, safe_via, max(via_window.pitch if via_window else via_d,
+                                        via_h + drill_hole_clearance),
+            guidance,
+        )
+        if path is None:
+            return result(spec, 'BLOCKED', [], [], expanded, reason)
+    else:
+        count = itertools.count()
+        heap, costs, parent = [], {}, {}
+        exits = [(*q, math.dist(xy(q), goal)) for q in sorted(ends)
+                 if allow_vias or q[2] in terminals[0]['layers']]
+        if not exits:
+            return result(spec, 'BLOCKED', [], [], 0, 'no_shared_layer')
 
-    def push(n, cost):
-        if mode == 'octile-exits':
-            h = exit_estimate(n, exits, grid, via_cost)
-            # Equal-length grid sequences differ by a few floating-point ulps.
-            # Break sub-nanometre ties toward the terminal, then by insertion order.
-            priority, tie = round(cost+h*(guidance.weight if guidance is not None else 1), 10), h
+        def push(n, cost):
+            if mode == 'octile-exits':
+                h = exit_estimate(n, exits, grid, via_cost)
+                # Equal-length grid sequences differ by a few floating-point ulps.
+                # Break sub-nanometre ties toward the terminal, then by insertion order.
+                priority, tie = round(cost+h*(guidance.weight if guidance is not None else 1), 10), h
+            else:
+                priority, tie = cost + math.dist(xy(n), goal), 0
+            heapq.heappush(heap, (priority, tie, next(count), cost, n))
+
+        # Track the via count separately so a cheap path which has already spent
+        # the allowance cannot evict a still usable path at the same grid cell.
+        # Keep one history per count and cell, not all possible via placements.
+        drilled = {}
+        chains = {}
+        def can_switch(n):
+            if via_window is not None:
+                pitch, cap = via_window.pitch, via_window.cap
+                if n[3] >= cap or (n[3]+1 == cap and 3-n[2] not in terminals[1]['layers']):
+                    return False
+                if any(math.dist(xy(n), q) <= pitch + 1e-8 for q in drilled[n]):
+                    return False
+            return safe_via(xy(n))
+
+        for n in starts:
+            if via_window is not None:
+                n = (*n, 0)
+                drilled[n] = ()
+                chains[n] = (n[:3], None)
+            cost = math.dist(start, xy(n))
+            costs[n] = cost; parent[n] = None
+            push(n, cost)
+        expanded, found = 0, None
+        while heap and expanded < budget:
+            _, _, _, cost, n = heapq.heappop(heap)
+            if cost != costs[n]:
+                continue
+            expanded += 1
+            if n[:3] in ends:
+                found = n
+                break
+            neighbors = [(n[0] + dx, n[1] + dy, n[2]) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))]
+            other = (n[0], n[1], 3 - n[2])
+            if via_window is not None:
+                neighbors = [(*q, n[3]) for q in neighbors]
+                other = (*other, n[3]+1)
+            if allow_vias and cost + via_cost + 1e-10 < costs.get(other, math.inf) and can_switch(n):
+                neighbors.append(other)
+            for q in neighbors:
+                if not (0 <= q[0] <= nx and 0 <= q[1] <= ny):
+                    continue
+                switch = q[2] != n[2]
+                newcost = cost + (via_cost if switch else math.dist(xy(n), xy(q)))
+                if guidance is not None:
+                    newcost += guidance.penalty(xy(q),q[2],parent[n],n,q,grid)
+                if newcost + 1e-10 >= costs.get(q, math.inf):
+                    continue
+                if not switch and not safe_segment(xy(n), xy(q), n[2]):
+                    continue
+                costs[q] = newcost; parent[q] = n
+                if via_window is not None:
+                    drilled[q] = drilled[n] + (xy(n),) if switch else drilled[n]
+                    # Weighted search can re-open a parent later. Preserve exactly
+                    # the chain whose drill positions were checked for this node.
+                    chains[q] = (q[:3], chains[n])
+                push(q, newcost)
+        if found is None:
+            return result(spec, 'BLOCKED', [], [], expanded, 'budget_exhausted' if heap else 'no_path_at_fixed_width_and_grid')
+        path = []
+        if via_window is not None:
+            link = chains[found]
+            while link:
+                n, link = link
+                path.append(n)
         else:
-            priority, tie = cost + math.dist(xy(n), goal), 0
-        heapq.heappush(heap, (priority, tie, next(count), cost, n))
-
-    for n in starts:
-        cost = math.dist(start, xy(n))
-        costs[n] = cost; parent[n] = None
-        push(n, cost)
-    expanded, found = 0, None
-    while heap and expanded < budget:
-        _, _, _, cost, n = heapq.heappop(heap)
-        if cost != costs[n]:
-            continue
-        expanded += 1
-        if n in ends:
-            found = n
-            break
-        neighbors = [(n[0] + dx, n[1] + dy, n[2]) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))]
-        if allow_vias and cost + via_cost + 1e-10 < costs.get((n[0], n[1], 3 - n[2]), math.inf) and safe_via(xy(n)):
-            neighbors.append((n[0], n[1], 3 - n[2]))
-        for q in neighbors:
-            if not (0 <= q[0] <= nx and 0 <= q[1] <= ny):
-                continue
-            switch = q[2] != n[2]
-            newcost = cost + (via_cost if switch else math.dist(xy(n), xy(q)))
-            if guidance is not None:
-                newcost += guidance.penalty(xy(q),q[2],parent[n],n,q,grid)
-            if newcost + 1e-10 >= costs.get(q, math.inf):
-                continue
-            if not switch and not safe_segment(xy(n), xy(q), n[2]):
-                continue
-            costs[q] = newcost; parent[q] = n
-            push(q, newcost)
-    if found is None:
-        return result(spec, 'BLOCKED', [], [], expanded, 'budget_exhausted' if heap else 'no_path_at_fixed_width_and_grid')
-    path = []
-    n = found
-    while n is not None:
-        path.append(n); n = parent[n]
-    path.reverse()
+            n = found
+            while n is not None:
+                path.append(n); n = parent[n]
+        path.reverse()
     tracks, vias = [], []
     pts, layer = [list(start)], path[0][2]
     if leads[0]:pts=leads[0][path[0]][:-1]
@@ -419,7 +502,8 @@ def plan(spec, *, trace_regions=None, guidance=None):
         t['points'] = pts
     if any(not safe_segment(tuple(a), tuple(b), t['layer']) for t in tracks for a, b in zip(t['points'], t['points'][1:])) or any(not safe_via((v['x'], v['y'])) for v in vias):
         raise Unsupported('Candidate failed final geometric recheck')
-    return result(spec, 'CANDIDATE', tracks, vias, expanded, None)
+    return result(spec, 'CANDIDATE', tracks, vias, expanded, None,
+                  'paired-grid' if use_pair else 'grid')
 
 
 def result(spec, status, tracks, vias, expanded, reason, method='grid'):

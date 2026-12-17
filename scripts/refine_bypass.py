@@ -122,7 +122,15 @@ def solve(board, job):
             if c["net"] == copper[item]["net"] and c["id"] not in targets | target_holes:
                 raise ValueError("Unlisted attached same-net copper " + c["id"])
 
-    def problem(part_pads, tracks, at):
+    guard = None
+    if "access" in job:
+        from bypass_access import access_guard
+        guard = access_guard(job, copper, ids, face, region, keepouts, fixed, objects, shapes, tree)
+        weight = num(job["access"]["congestionPenaltyMm"])
+        increase = num(job["access"]["maxOccupancyIncrease"])
+        baseline["access"] = guard([(c["net"], shape(c)) for c in [copper[p] for p in pads]+old])
+
+    def problem(part_pads, tracks, at, trial=None):
         x, y = at
         body = box(x-bw/2, y-bh/2, x+bw/2, y+bh/2)
         if not region.covers(body) or any(body.distance(k) <= body_gap for k in keepouts):
@@ -155,6 +163,14 @@ def solve(board, job):
         rail_pad = next(g for n, g in prior[:2] if n == nets[0])
         if prior[2][1].intersection(prior[3][1]).difference(rail_pad).area > 1e-10:
             return "sharedOutsidePad"
+        if guard and trial is not None:
+            before = baseline["access"]
+            after = guard(prior)
+            trial["access"] = after
+            if any(set(a)-set(after["exitsDeg"][i]) for i, a in before["exitsDeg"].items()):
+                return "lostEscape"
+            if after["blockedFraction"] > before["blockedFraction"]+increase+1e-10:
+                return "congestion"
         return None
 
     check(problem([copper[p] for p in pads], old, origin) is None, "Baseline violates supplied local rules")
@@ -177,11 +193,17 @@ def solve(board, job):
                     or m["returnMm"] > min(max_return, baseline["returnMm"])+EPS or m["bends"] > baseline["bends"]+extra):
                 rejected["limitsOrNoGain"] += 1
                 continue
-            why = problem(moved.values(), trials, at)
+            why = problem(moved.values(), trials, at, m)
             if why:
                 rejected[why] += 1
                 continue
-            grade = (round(m["totalMm"], 6), m["bends"], m["returnMm"], math.hypot(dx, dy))
+            rank = m["totalMm"]
+            if guard:
+                rank += weight*(m["access"]["blockedFraction"]-baseline["access"]["blockedFraction"])
+                if rank >= baseline["totalMm"]-EPS:
+                    rejected["weightedCost"] += 1
+                    continue
+            grade = (round(rank, 6), m["bends"], m["returnMm"], math.hypot(dx, dy))
             if best is None or grade < best[0]:
                 best = grade, dict(origin=at, tracks=trials, metrics=m, replace=ids[2:],
                                    component=cid, ref=part["ref"], deltaMm=[dx, dy])
