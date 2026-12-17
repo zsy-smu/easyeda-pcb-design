@@ -51,6 +51,8 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 
 完整设计按“需求和电气关系 → 原理图与引脚核对 → 机械锚点和关键布局 → 布线/实际覆铜 → 分项验证 → 保存与交付”推进。每阶段形成可继续使用的实际结果；不要把计划、预览或接口成功回执当作下一阶段已完成的证据。
 
+电源设计先按已知负载核算共享压降。去耦改位同时检查芯片、电源孔与地孔，差分对在普通信号前成对试布。交付有 IPC-D-356A 时按独立脚网核对，同时把开关节点、敏感网络和固定层要求与实际线段、过孔逐网对照，涉及受控阻抗时另核插向、实际走线和逐层厚度。按[专用工具与适用条件](references/pairs-power-ipc.md)选择可验证的部分。
+
 ## 可执行的文件检查
 
 专业版桌面客户端 V4.1.70+ 内置 CLI。先执行 `python scripts/lceda_cli.py doctor` 和 `python scripts/lceda_cli.py sessions`。明确会话后执行 `python scripts/lceda_cli.py probe --session ID`。按[操作手册](references/official-cli.md)选择文档、读源码、跑 DRC 或执行受控脚本。客户端未启动时，按任务打开目标工程或独立后台会话。不要默认选首个窗口或依赖同名工程。
@@ -59,6 +61,7 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 
 | 要核对的事实 | 工具与输入 | 格式、命令和边界 |
 |---|---|---|
+| 已布去耦微调、差分对试布与分插向复测、共享电源压降、IPC 脚网对照 | `refine_bypass.py`、`plan_pair_channel.py`、`review_pair_paths.py`、`study_power_dc.py`、`audit_ipc356.py`、`check_ipc_constraints.py` | [输入、命令与限制](references/pairs-power-ipc.md) |
 | MCU 旁路、复位、时钟与模拟线、换层、保护和跳帽引脚 | `scripts/check_critical_routes.py SOURCE.json RULES.json --out REPORT.json` | [关键走线与脚网](references/critical-routes.md)，测实际分支、同层线边与全网用层。固定铜区遇孔或位姿变更再用下项对照 |
 | 对已有 PCB 查线、孔、改版影响或定位异常 | `scripts/inspect_pcb_snapshot.py AFTER.json --source-unit mil --before BEFORE.json --net NET --out INDEX.json` | [快照核对](references/official-cli.md#按网查看与改版对照)。先校准单位，完整 CLI 源码留在本地，优先返回指定网络和全板异常。按需省略对照和网络参数。索引不能直接提供寻路障碍或证明连通 |
 | 稳态线宽初估与本板已确认参数的整理 | `scripts/calc_parameters.py TARGETS.json --out SPEC.json` | 内置值仅演示；实际板显式输入。旧IPC-2221经验式不验证脉冲、阻抗、爬电或模块额定值；未给依据的项目保持未定，不能把4mm/2mm等历史值当标准 |
