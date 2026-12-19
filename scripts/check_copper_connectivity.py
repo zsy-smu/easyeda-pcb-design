@@ -82,7 +82,7 @@ def aperture(ap, pt, unit):
                       'shape': {'C': 'circle', 'R': 'rect', 'O': 'oval'}[shape]})
 
 
-def render_gerber(text):
+def render_gerber(text, *, screen=None):
     from shapely.geometry import LineString, Polygon
     from shapely.ops import unary_union
     r = parse_gerber(text)
@@ -93,10 +93,14 @@ def render_gerber(text):
     unit = 25.4 if r['unit'] == 'inch' else 1
     shapes, regions = [], defaultdict(list)
     for path in r['paths']:
-        # Existing parser approximates arcs for outline checks. Connectivity at
-        # a tangency needs a different error model, so do not silently reuse it.
+        # Only the separate return-branch screen brackets these approximations.
+        # Keep this module's ordinary connectivity audit strict.
         if path['mode'] != 1:
-            raise Unsupported('Curved copper interpolation not supported by connectivity audit')
+            if screen is None or path['region'] or path['mode'] not in (2, 3) or len(path['points']) < 3:
+                raise Unsupported('Curved copper interpolation not supported by connectivity audit')
+            if r['apertures'][path['aperture']]['shape'] != 'C':
+                raise Unsupported('Return screen accepts only circular arc strokes')
+            screen['arcStrokes'] += 1
         if path['region']:
             regions[path['regionIndex']].append(path['points'])
             continue
@@ -119,8 +123,17 @@ def render_gerber(text):
         g = Polygon()
         for ring in contours:
             poly = Polygon(ring)
-            if math.dist(ring[0], ring[-1]) > 1e-7 or not poly.is_valid or not poly.area:
+            if math.dist(ring[0], ring[-1]) > 1e-7 or not poly.area:
                 raise Unsupported('Open, empty or invalid copper region')
+            if not poly.is_valid:
+                if screen is None:
+                    raise Unsupported('Invalid copper region')
+                from shapely import make_valid
+                repaired = unary_union(pieces(make_valid(poly)))
+                if not repaired.is_valid or repaired.is_empty or abs(poly.area - repaired.area) > 1e-7:
+                    raise Unsupported('Ambiguous copper region area')
+                poly = repaired
+                screen['reentrantRings'] += 1
             g = g.symmetric_difference(poly)
         shapes.append(g)
     for flash in r['flashRecords']:
@@ -137,10 +150,12 @@ def hole_geometry(feature):
 
 
 def audit(archive, expected):
+    return evaluate_copper(*load_copper(archive, expected))
+
+
+def load_copper(archive, expected, *, screen=None):
+    """Validate the independent pad contract and render the manufacturing layers once."""
     geometry_dependency()
-    from shapely.geometry import Polygon
-    from shapely.ops import unary_union
-    from shapely.strtree import STRtree
     if expected.get('schema') != 'easyeda-copper-expected/v1' or expected.get('unit') != 'mm' or expected.get('frame') != 'gerber':
         raise Unsupported('Expected easyeda-copper-expected/v1, unit mm, frame gerber')
     pads = expected['pads']
@@ -178,7 +193,8 @@ def audit(archive, expected):
                 raise Unsupported('Extra declared/recognized copper layer; only two-layer through-hole boards supported')
     raw, layer_stats = {}, {}
     for layer, name in [(1, names['top']), (2, names['bottom'])]:
-        raw[layer], parsed = render_gerber(data[name])
+        raw[layer], parsed = (render_gerber(data[name]) if screen is None
+                              else render_gerber(data[name], screen=screen))
         fn = parsed['fileFunction']
         if fn and not fn.startswith('Copper,L' + str(layer) + ','):
             raise Unsupported('Copper file layer declaration disagrees with explicit binding')
@@ -200,6 +216,14 @@ def audit(archive, expected):
     npth = list({g.wkb: g for g in npth}.values())
     if any(p.intersection(n).area > 1e-10 for p in pth for n in npth):
         raise Unsupported('Overlapping PTH and NPTH classifications')
+    return raw, pth, npth, pads, coverage_min, expected, layer_stats, raw_drill_counts
+
+
+def evaluate_copper(raw, pth, npth, pads, coverage_min, expected, layer_stats, raw_drill_counts,
+                    *, skip_barrel=None, connected=None):
+    """Rebuild connected components. A suppressed barrel still removes its drill area."""
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
     removed = unary_union(pth + npth)
     copper = {l: pieces(g.difference(removed)) for l, g in raw.items()}
     trees = {l: STRtree(gs) for l, gs in copper.items()}
@@ -220,7 +244,9 @@ def audit(archive, expected):
         for i, g in enumerate(gs):
             for j in trees[l].query(g, predicate='intersects'):
                 join((l, i), (l, int(j)))
-    for hole in pth:  # NPTH never contributes a cross-layer edge.
+    for index, hole in enumerate(pth):  # NPTH never contributes a cross-layer edge.
+        if index == skip_barrel:
+            continue
         hit = [(l, int(i)) for l in (1, 2) for i in trees[l].query(hole.buffer(1e-7))
                if copper[l][i].boundary.distance(hole.boundary) <= 1e-7]
         for n in hit[1:]:
@@ -241,6 +267,13 @@ def audit(archive, expected):
         pad_roots[p['id']] = roots
         for root in roots:
             node_pads[root].append(p)
+    if connected is not None:
+        # Use the audited two-face components, including real drill voids. No
+        # nearest-pad or same-net assignment of unconnected copper fragments.
+        for (layer, index) in parent:
+            root = find((layer, index))
+            for label in {p['net'] for p in node_pads.get(root, []) if p['net']}:
+                connected.setdefault((label, layer), []).append(copper[layer][index])
     shorts, nc_contacts = [], []
     for root, connected_pads in node_pads.items():
         nets = sorted({p['net'] for p in connected_pads if p['net'] is not None})

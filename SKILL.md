@@ -16,6 +16,8 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 
 5. 新画或修改 MCU 控制板，主动按[控制板首版检查](references/controller-review.md)逐脚绑定旁路与复位支路，先走时钟、供电和回流，再放普通网。明确保护前后节点、热焊盘网络、总线终端状态与测试入口。首次试布和最后保存后按[关键走线检查](references/critical-routes.md)复测，修复超限或标注证据缺口。
 
+6. 新画或改动低压 Buck、可调电源或电子保险丝支路时，先按[竞赛电源板](references/buck-power.md)分清反馈点、保护点和最终测量端。按实际支路复算最坏关断与恢复，先布输入换流、BOOT、SW、输出及反馈回路。重铺后按需复查局部回地与散热铜，按[电源专项工具](references/power-checks.md)记录基线、改后值和待实测项。
+
 基础顺序是“需求/电气闭合→机械可装→关键回路布局→普通布线→原生与制造检查→实际交付工程重开”。DRC不替代前面的电路、布局和装配判断；API中当前板通过，也不等于交付包重新导入后通过。
 
 ## 设计主线与按需参考
@@ -93,6 +95,7 @@ description: 在嘉立创 EDA（EasyEDA）中，通过专业版官方 CLI（lced
 | 两层普通信号交叉、绕行，且有同封装可移动贴片件 | `scripts/plan_slot_assignment.py GEOMETRY.json ASSIGNMENT.json --out REPORT.json` | [先试摆位再走线](references/local-routing.md#同封装换位对照)。固定引脚和网络，对比原位与换位的完整走线，保留离线候选 |
 | 四层板外层关键信号的相邻参考铜覆盖与换层初筛 | `scripts/check_reference_projection.py PROJECT.epro EXPORT.zip SETTINGS.json --out REPORT.json` | [参考投影](references/whole-board-routing.md#四层参考铜投影检查)，按网定位缺口、参考网变化和未核实的过孔，核对完整钻孔清单 |
 | 依据完整几何重建带孔洞的实心铜候选 | `scripts/build_ground_plane.py INPUT.json --out CANDIDATE.json` | [地铜合同](references/ground-tool.md)，明确锚定焊盘、异网/孔/机械避让，分割内孔并核面积等价；候选不能代替实际全网连接 |
+| 过压动作和恢复、双层 SW 与散热、同名地旁路 | `check_ovlo.py`、`check_power_copper.py`、`check_return_branch.py` | [电源检查输入与边界](references/power-checks.md)，用实际接法、独立焊盘与导出铜复验 |
 | 实际两面Gerber/PTH/NPTH的逐焊盘铜连接 | `scripts/check_copper_connectivity.py EXPORT.zip --expected EXPECTED.json --out REPORT.json` | [铜检查](references/copper-tool.md)，含覆盖率、短路、同网断组、NC误连和浮岛；拒绝不支持铜对象，独立预期不可从待检铜自生 |
 | 已声明的边缘接口位置/方向粗筛 | `scripts/check_connector_orientation.py TARGETS.json --out REPORT.json` | 按真实插接形式选择适用对象；板内/垂直接口不套边缘规则，USB是否跨边依据外壳图；preset不是当前板要求 |
 | 两脚元件遍历 0/90/180/270 选飞线最短且不交叉的角度（旋转不反接极性） | `scripts/optimize_orientation.py TARGETS.json --out SPEC.json`（省略用 preset） | 输入 `orientation-targets/v1`，输出 `orientation-spec/v1`；曼哈顿距离+线段交叉，只建议 rotation，不 swap pin |

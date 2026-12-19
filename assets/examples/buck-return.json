@@ -1,0 +1,11 @@
+{
+  "schema":"easyeda-return-branch/v1",
+  "basis":"Example only. Probe the control via, the reference via and its bottom return independently.",
+  "net":"GND",
+  "screenToleranceMm":0.005,
+  "tests":[
+    {"id":"control", "localPads":["R5.2","C10.2","U2.8"], "probe":{"viaMm":[64.725,26.55]}},
+    {"id":"reference", "localPads":["R7.2","R11.2","U4.2","U4.3"], "probe":{"viaMm":[66.115,21.05]}},
+    {"id":"neck", "localPads":["R7.2","R11.2","U4.2","U4.3"], "probe":{"layer":2,"cutMm":[64.12,25.8,65.37,25.93]}}
+  ]
+}

@@ -18,6 +18,7 @@ This repository provides a Chinese-first agent skill for EasyEDA workflows, a gu
 | [官方 CLI 操作手册](references/official-cli.md) | 选择已有会话或打开本地副本、核对文档、执行脚本、读回和导出 |
 | [完整任务执行手册](references/execution-playbook.md) | 从需求/选型到原理图、布局、布线、实铜与往返验收的执行步骤 |
 | [联合试布与定量验收](references/competitive-workflows.md) | 双层多网回退与功能组让位、布局距离、通道容量、原生回读及制造改版检查 |
+| [竞赛电源板](references/buck-power.md) · [三项电源检查](references/power-checks.md) | 可调 Buck 反馈与端口压降、过压关断和恢复、开关节点、散热孔与同名地旁路 |
 | [控制板首版与改版检查](references/controller-review.md) · [关键走线](references/critical-routes.md) | 保护与压降、复位及供电支路、晶振与 ADC、双 CAN 端接、固定铜区避让 |
 | [整板布局与试布](references/board-lab.md) · [共享通道](references/negotiated-routing.md) · [自适应试布](references/adaptive.md) | 明确参考层与布线范围，按真实几何比较候选，保留未布通原因 |
 | [布局方法](references/layout-method.md) | 最大本体、操作空间、功率/反馈回路、候选比较及常见挤压/绕线问题 |

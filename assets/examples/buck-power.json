@@ -1,0 +1,13 @@
+{
+  "schema":"easyeda-power-copper/v1",
+  "basis":"Comparison target on one low-power, two-layer example only. Replace every limit and window.",
+  "screenToleranceMm":0.005,
+  "switch":{
+    "net":"SW", "face":1, "reference":"GND", "sensitive":["FB"],
+    "maxAreaMm2":23, "maxBarrels":0, "minXYGapMm":0.2, "maxUncoveredMm2":0.001
+  },
+  "thermal":[
+    {"net":"VREG", "windowMm":[54,19,75,30], "minThroughVias":4, "minAreaMm2":[27,37]},
+    {"net":"VOUT", "windowMm":[54,19,75,30], "minThroughVias":4, "minAreaMm2":[28,27]}
+  ]
+}

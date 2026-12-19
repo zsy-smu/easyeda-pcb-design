@@ -1,5 +1,7 @@
 # 可移植软件回归
 
+[电源专项](power-checks.md)先跑 `python tests/test_ovlo.py` 和 `python tests/test_power_copper.py`。核对旧偏置恢复失败、失调、同名地旁路、近似渲染与偏移敏感、钻后铜及失联孔的反例。再运行全量检查，保留原严格实铜解析器的拒绝测试。
+
 调整候选过孔时用 `test_via_alignment.py` 检查位移边界、固定孔冲突、余量回退、分支跳过和尝试计数。
 
 布线和布局改动先跑 `python -m unittest discover -s tests -p "test_route_recovery.py"`，再跑下述全量检查。重点复核 `test_pin_escape.py` 的焊盘连接证据、`test_site_search.py` 的位姿筛选和原方案保护、`test_distance_index.py` 的逐项距离对照，以及 `test_route_view.py` 的复算、输入哈希和输出防覆盖。对照真实样板须另留几何与请求哈希，核对成功候选的逆序复算、失败时不泄出部分连接、预算上限和原文件不变。脚本回归不代替 EDA 或硬件验证。
@@ -47,4 +49,4 @@ JSON schema 为 `easyeda-regression-report/v1`。读取 `testsRun`、实际成�
 
 输出路径不得在 skill 内，不能含 symlink/junction/reparse 路径或指向硬链接；这些检查在加载测试前执行。已有输出只允许替换相同 schema 的回归报告，使用原子替换；输入/输出无效时可能没有 JSON，应同时检查退出码和 stderr。
 
-[GitHub Actions 模板](../assets/ci/pcb-skill-checks.yml) 是供其他项目复制的资产；本仓库的实际 CI 配置见 [工作流](../.github/workflows/pcb-skill-checks.yml)，其中 `PCB_SKILL_PATH` 为 `.`。迁移到其他仓库时将该值设为实际 skill 路径。工作流在 Windows/Linux、Python 3.10/3.12 安装声明的 Shapely 并运行回归，上传 JSON；CI只接受具名的预期跳过：Linux上的Windows大小写路径测试，以及Windows上两项符号链接测试的1314权限错误；其他跳过仍失败，接受的跳过仍报告 `PARTIAL`。Windows测试子进程使用规范临时路径，避免托管环境的8.3短名触发路径别名拒绝；检查器保护逻辑不变。另一个隔离且无 Shapely 的任务要求缺依赖被报告为 `PARTIAL`，不将它算作几何测试通过。配置文件存在不表示 CI 已成功执行，实际结果以对应提交的 GitHub Actions 运行记录为准。Action 用法依据 [setup-python](https://github.com/actions/setup-python)、[checkout](https://github.com/actions/checkout) 和 [upload-artifact](https://github.com/actions/upload-artifact) 官方文档；部署时按所在仓库的版本固定规则维护。
+[GitHub Actions 模板](../assets/ci/pcb-skill-checks.yml) 是供其他项目复制的资产；本仓库的实际 CI 配置见 [工作流](https://github.com/zsy-smu/easyeda-pcb-design/blob/main/.github/workflows/pcb-skill-checks.yml)，其中 `PCB_SKILL_PATH` 为 `.`。迁移到其他仓库时将该值设为实际 skill 路径。工作流在 Windows/Linux、Python 3.10/3.12 安装声明的 Shapely 并运行回归，上传 JSON；CI只接受具名的预期跳过：Linux上的Windows大小写路径测试，以及Windows上两项符号链接测试的1314权限错误；其他跳过仍失败，接受的跳过仍报告 `PARTIAL`。Windows测试子进程使用规范临时路径，避免托管环境的8.3短名触发路径别名拒绝；检查器保护逻辑不变。另一个隔离且无 Shapely 的任务要求缺依赖被报告为 `PARTIAL`，不将它算作几何测试通过。配置文件存在不表示 CI 已成功执行，实际结果以对应提交的 GitHub Actions 运行记录为准。Action 用法依据 [setup-python](https://github.com/actions/setup-python)、[checkout](https://github.com/actions/checkout) 和 [upload-artifact](https://github.com/actions/upload-artifact) 官方文档；部署时按所在仓库的版本固定规则维护。

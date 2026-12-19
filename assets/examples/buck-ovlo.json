@@ -1,0 +1,26 @@
+{
+  "schema": "easyeda-ovlo/v1",
+  "basis": "Example only. TPS25970A section 6.5 and LM4040A25. Review thermal error and bias envelope for the fitted parts.",
+  "senseNet": "VREG",
+  "pinNet": "OVLO",
+  "riseV": [1.183, 1.2, 1.228],
+  "fallV": [1.076, 1.1, 1.12],
+  "leakageAbsUA": 0.1,
+  "upper": {"ref":"R10", "ohm":32400, "tolerancePct":0.1},
+  "lower": {"ref":"R11", "ohm":4020, "tolerancePct":0.1},
+  "bias": {
+    "net":"OVREF",
+    "voltageV":[2.475, 2.5, 2.525],
+    "resistor":{"ref":"R12", "ohm":32400, "tolerancePct":0.1},
+    "shunt":{
+      "feedV":[9.8, 14.0],
+      "feedResistor":{"ref":"R17", "ohm":27000, "tolerancePct":1},
+      "allowedMA":[0.08, 1.0]
+    }
+  },
+  "operatingSenseV":[2.7, 8.2],
+  "modelSenseV":[2.7, 10.06],
+  "allowedPinV":[0.5, 1.5],
+  "recoverAtV":8.2,
+  "latestTripV":10.0
+}
